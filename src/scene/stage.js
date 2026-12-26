@@ -20,7 +20,7 @@ export class Stage {
     this.scene = new THREE.Scene();
     this.cam = new THREE.PerspectiveCamera(38, 1, 0.1, 140);
     this.world = new World(this.scene);
-    this.faces = portraits(this.r, FOLK.map((f) => f.id), touch ? 200 : 256);
+    this.faces = portraits(this.r, FOLK.map((f) => f.id), touch ? 224 : 320);
     this.folk = [];
     this.seats = [];
     this.tweens = new Set();
@@ -87,6 +87,11 @@ export class Stage {
   step(dt) {
     this.world.update(dt);
     for (const f of this.folk) f.update(dt);
+    if (this.turned) {
+      const { f, to, back } = this.turned, r = f.root.rotation;
+      r.y += ((back ? f.stand : to) - r.y) * Math.min(1, dt * 11);
+      if (back && Math.abs(r.y - f.stand) < 0.01) this.turned = null;
+    }
     for (const t of [...this.tweens]) {
       t.t += dt * 1000;
       const k = Math.min(1, t.t / t.ms);
@@ -167,6 +172,7 @@ export class Stage {
       f.root.position.copy(p);
       f.root.rotation.y = Math.atan2(-p.x, -p.z) * 0.72;
       if (i === this.me) f.root.rotation.y = Math.PI * 0.82;
+      f.stand = f.root.rotation.y;
       return p;
     });
     this.placePumpkins();
@@ -285,11 +291,12 @@ export class Stage {
     const p = this.seats[i];
     if (!p) return;
     const d = tmp.copy(this.home.pos).sub(p).setY(0).normalize();
+    this.turned = { f: this.folk[i], to: Math.atan2(d.x, d.z) }; // 特寫時轉過來面對鏡頭
     this.snap = 9;
     this.look = { pos: p.clone().addScaledVector(d, close).setY(2.5), at: p.clone().setY(1.35) };
     if (ms) setTimeout(() => this.unfocus(), ms);
   }
-  unfocus() { this.look = this.home; this.snap = 5; }
+  unfocus() { if (this.turned) this.turned.back = true; this.look = this.home; this.snap = 5; }
   shake(s = 0.4) { this.shakeT = s; }
 
   // ── 3D 圖示與粒子 ──
@@ -321,6 +328,25 @@ export class Stage {
       m.material.opacity = 1 - k * k;
       m.material.size = size * (1 - k * 0.6);
     }).then(() => { this.scene.remove(m); g.dispose(); m.material.dispose(); });
+  }
+  // 絕招蓄力：光點繞著角色往上轉
+  swirl(i, color) {
+    const n = touch ? 14 : 24, pos = new Float32Array(n * 3), g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const m = new THREE.Points(g, new THREE.PointsMaterial({ map: glowTexture(), color, size: 0.55, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    m.position.copy(this.seats[i]);
+    m.frustumCulled = false;
+    const ring = new THREE.Mesh(this.ring.geometry, new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.copy(this.seats[i]).setY(0.06);
+    this.scene.add(m, ring);
+    return this.tween(900, (k) => {
+      for (let j = 0; j < n; j++) { const q = (j / n + k * 0.9) % 1, a = j * 2.4 + k * 11, w = 0.95 - q * 0.35; pos[j * 3] = Math.sin(a) * w; pos[j * 3 + 1] = q * 2.5; pos[j * 3 + 2] = Math.cos(a) * w; }
+      g.attributes.position.needsUpdate = true;
+      m.material.opacity = Math.sin(k * Math.PI);
+      ring.scale.setScalar(0.8 + ease.out(k) * 2.2);
+      ring.material.opacity = 1 - k;
+    }).then(() => { this.scene.remove(m, ring); g.dispose(); m.material.dispose(); ring.material.dispose(); });
   }
   // 動漫式的撞擊閃光
   flash(at, color = 0xffffff, size = 4) {

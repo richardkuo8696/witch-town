@@ -27,6 +27,7 @@ export class Bot {
   }
 
   choose(v) {
+    if (v.saw && v.saw.no !== this.sawNo) { this.sawNo = v.saw.no; this.sus[v.saw.seat] = v.saw.type === 'witch' ? 20 : (this.sus[v.saw.seat] || 1) - 0.5; } // 水晶球看到的
     const me = v.me;
     const others = v.players.map((p, i) => (p.alive && i !== me ? i : -1)).filter((i) => i >= 0);
     const hidden = (s) => v.players[s].tryals.map((t, i) => (t.up ? -1 : i)).filter((i) => i >= 0);
@@ -49,11 +50,24 @@ export class Bot {
     return null;
   }
 
+  // 絕招：偶爾用；幫忙的給自己或比較不可疑的人，搗蛋的給最可疑的人
+  ult(v, to, odds) {
+    const folk = v.players[v.me].folk, me = v.players[v.me];
+    if (folk === 'doctor' || folk === 'girl') { if (to.includes(v.me) && me.red >= me.limit * 0.6) return { do: 'ult', to: v.me }; }
+    if (this.rng() > odds) return null;
+    if (!to) return { do: 'ult' };
+    const kind = ['girl', 'doctor', 'priest', 'maid'].includes(folk);
+    if (kind && to.includes(v.me)) return { do: 'ult', to: v.me };
+    return { do: 'ult', to: this.best(v, to, kind) };
+  }
+
   turn(v) {
     const usable = v.hand.filter((c) => c.targets?.length);
     const reds = usable.filter((c) => CARDS[c.type].color === 'red').sort((a, b) => CARDS[b.type].pts - CARDS[a.type].pts);
     const rest = usable.filter((c) => CARDS[c.type].color !== 'red');
     const kid = v.mode === 'kid';
+    const ult = v.step.ult && this.ult(v, v.step.ult.to, kid ? 0.2 : 0.28);
+    if (ult) return ult;
     if (!kid && !v.step.played) {
       const pts = reds.reduce((n, c) => n + CARDS[c.type].pts, 0);
       if (pts < 3 && !(rest.length && this.rng() < 0.4)) {

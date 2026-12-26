@@ -6,8 +6,9 @@ import { h, icon, iconBtn, btn } from './dom.js';
 import { store } from './store.js';
 import { sfx, say, wake, applySound, setMood, setupSound, setMic, setTelling, quiet } from './audio.js';
 import { Stage, wait } from './scene/stage.js';
-import { band, reveal, iris } from './cine.js';
+import { band, reveal, iris, ultCut, call as chant } from './cine.js';
 import { LocalSession, HostSession, GuestSession, newCode, validCode, savedRoom, claimTab } from './net.js';
+import { Dream } from './dream.js';
 import { Call } from './call.js';
 import { EMOTES } from './room.js';
 
@@ -24,7 +25,7 @@ const online = () => session && !(session instanceof LocalSession);
 const profile = () => ({ name: store.name, folk: store.folk });
 
 function toast(text) { ui.querySelector('.toast')?.remove(); const t = h('div.toast', text); ui.append(t); setTimeout(() => t.remove(), 2600); }
-function clearUI() { ui.replaceChildren(); modal = null; hideFinger(); }
+function clearUI() { G?.dream.stop(); ui.replaceChildren(); modal = null; hideFinger(); }
 
 // 點到任何按鈕都有聲音，也順便啟動音效（手機需要先碰一下螢幕）
 addEventListener('pointerdown', (e) => { wake(); if (e.target.closest?.('button')) sfx.tap(); }, { passive: true });
@@ -256,14 +257,17 @@ function paintRoles(el) {
     b.disabled = taken;
   }
 }
-const perkText = () => { const f = folkOf(lobby.members[lobby.you].folk); return lobby.mode === 'classic' ? f.perk : `你是${f.name}`; };
+const perkText = () => {
+  const f = folkOf(lobby.members[lobby.you].folk);
+  return [lobby.mode === 'classic' ? f.perk : !lobby.ults && `你是${f.name}`, lobby.ults && h('div', h('b', `絕招「${f.ult.name}」`), f.ult.tip)].filter(Boolean);
+};
 function showRoles() {
   say('你想當誰？');
   // 簡單版點了就好；完整版留在視窗裡，可以先看能力
   const grid = makeRoles(h('div.rolegrid'), () => lobby.mode === 'kid' && closeModal());
   const perk = h('p.perk');
   openModal([h('h2', '選角色'), grid, perk, btn('ok', '好了', closeModal, 'mint')]);
-  modal.refresh = () => { paintRoles(grid); perk.textContent = perkText(); };
+  modal.refresh = () => { paintRoles(grid); perk.replaceChildren(...perkText()); };
   modal.refresh();
 }
 function nameInput() {
@@ -295,6 +299,7 @@ function buildLobby() {
     roles: makeRoles(h('div.roles')),
     modes: h('div.modes', Object.entries(MODES).map(([k, m]) => h('button', { 'data-mode': k, disabled: !isHost, onclick: () => { session.room.setMode(k); say(k === 'kid' ? '簡單版，點一張卡片，再點一個朋友。' : '完整版，有全部的卡片和角色能力。'); } }, icon(k === 'kid' ? 'smile' : 'night'), h('span', m.name), h('small', k === 'kid' ? '小朋友也會玩' : '全部卡片和能力')))),
   });
+  E.ults = h('button.switch', { role: 'switch', disabled: !isHost, onclick: () => { session.room.setUlts(!lobby.ults); say(lobby.ults ? '角色絕招打開了，每個人可以用一次。' : '角色絕招關掉了。'); } }, icon('ult'), h('span', '角色絕招', h('small', '每個人一局可以用一次')), h('u'));
   const step = (sign, label, d) => { const b = iconBtn('ok', label, () => session.room.setFill(lobby.size + d)); b.textContent = sign; return b; };
   const pick = h('button.rolebtn', { onclick: showRoles, 'aria-label': '選角色' }, h('div.pic', E.face), h('span', '選角色'));
   const invite = lobby.code && h('div.sheet.invite', qr(link), h('div', h('span', '房間號碼'), h('b', lobby.code), btn('copy', '分享連結', () => share(link), 'mint')));
@@ -302,7 +307,7 @@ function buildLobby() {
     h('div.bar', iconBtn('home', '回首頁', goHome), h('div.row', ...callButtons(), soundBtn(), iconBtn('help', '怎麼玩', () => showHelp(lobby.mode)))),
     h('div.mid',
       h('div.stack.a', invite, h('div.sheet', E.seats, isHost && h('div.count', step('−', '少一位', -1), E.size, step('+', '多一位', 1)))),
-      h('div.stack.b', h('div.sheet.mine', h('div.me-row', pick, nameInput()), E.roles, E.perk), h('div.sheet', E.modes))),
+      h('div.stack.b', h('div.sheet.mine', h('div.me-row', pick, nameInput()), E.roles, E.perk), h('div.sheet', E.modes, E.ults))),
     h('div.foot', isHost ? btn('play', '開始', () => session.room.start(), 'big orange pulse') : btn(null, '等房主開始', null, 'white', { disabled: true }))));
 }
 function showLobby() {
@@ -322,7 +327,9 @@ function showLobby() {
   }
   L$.face.src = face(L.members[L.you].folk);
   L$.size.textContent = `${L.size} 人`;
-  L$.perk.textContent = perkText();
+  L$.perk.replaceChildren(...perkText());
+  L$.ults.classList.toggle('on', L.ults);
+  L$.ults.setAttribute('aria-checked', L.ults);
   for (const b of L$.modes.children) b.classList.toggle('sel', b.dataset.mode === L.mode);
   paintRoles(L$.roles);
   modal?.refresh?.();
@@ -363,7 +370,8 @@ function showGame(v) {
   };
   G.low = h(v.mode === 'kid' ? 'div.low.kid' : 'div.low', G.say, G.hand, G.ident, G.act);
   G.top = h(online() ? 'div.top.net' : 'div.top', h('div.grp', iconBtn('door', '離開', askLeave), soundBtn(), iconBtn('help', '怎麼玩', () => showHelp(view.mode))), phase, h('div.grp', ...callButtons(), iconBtn('smile', '表情', toggleEmotes)));
-  ui.append(h('div.hud', G.labs, G.top, G.low));
+  G.dream = new Dream();
+  ui.append(h('div.hud', G.labs, G.dream.el, G.top, G.low));
   measure();
   placeVideos();
   navigator.wakeLock?.request('screen').then((l) => { lock = l; }).catch(() => {});
@@ -416,6 +424,8 @@ function renderLabels() {
     if (p.red) chips.push(h('div.reds', Object.assign(icon('accuse'), { className: '' }), `${p.red}/${p.limit}`));
     for (const b of p.blue) if (b !== 'cat') chips.push(icon(b));
     for (let k = 0; k < Math.min(2, p.naps); k++) chips.push(icon('stocks'));
+    if (p.alive && p.bless) chips.push(icon('shield'));
+    if (p.alive && p.hide) chips.push(icon('wind'));
     l.chips.replaceChildren(...chips);
     l.ids.replaceChildren(...(p.alive ? p.tryals.map((t) => { const c = h('i'); if (t.up) c.className = `up ${t.type}`; return c; }) : []));
     l.w = l.h = 0;
@@ -461,6 +471,8 @@ function render() {
   const mine = isMine();
   G.act.replaceChildren();
   G.low.classList.remove('wide-act');
+  if (s.type !== 'night' && s.type !== 'confess') G.dream.open();
+  G.low.classList.toggle('asleep', s.type === 'night' || s.type === 'confess');
 
   switch (s.type) {
     case 'peek':
@@ -490,14 +502,15 @@ function render() {
     case 'night':
       setPhase('night', '夜晚');
       if (mine) {
+        G.dream.open();
         pickable = alive();
-        const t = { witch: ['witch', '要對誰施魔法？'], constable: ['constable', '要保護誰？'], wish: ['town', '點一個朋友，祝他好夢'] }[s.role];
-        speak(t[0], t[1], { voice: '天黑了，點一個朋友。', hot: true }); // 語音不洩漏身分
-      } else speak('night', me.alive ? '噓，等大家選好' : '你是幽靈，靜靜看', { voice: null });
+        speak(...(s.role === 'witch' ? ['witch', '要對誰施魔法？'] : ['constable', '要保護誰？']), { voice: null, hot: true }); // 旁白大家都一樣，不能洩漏身分
+      } else doze();
       break;
     case 'confess':
       setPhase('shield', '自首');
-      if (mine) { if (fresh) showConfess(); } else speak('shield', '等大家選好', { voice: null });
+      if (!mine) doze(); else if (G.dream.game) G.dream.shut('none');
+      if (mine) { if (fresh) showConfess(); }
       break;
     case 'over':
       setPhase(v.winner === 'town' ? 'town' : 'witch', '結束');
@@ -510,6 +523,12 @@ function render() {
   stage.setPicks(pickable);
   measure();
   scheduleHint();
+}
+// 還沒輪到的人閉著眼睛作夢；幽靈也一起玩
+function doze() {
+  const sheep = view.step.part === 'constable';
+  G.dream.shut(sheep ? 'sheep' : 'stars');
+  speak('night', sheep ? '點點小綿羊，幫牠跳過去' : '閉上眼睛，抓星星', { voice: null });
 }
 const alive = (self = false) => view.players.map((p, i) => (p.alive && (self || i !== view.me) ? i : -1)).filter((i) => i >= 0);
 
@@ -526,6 +545,13 @@ function renderTurn(fresh) {
   const s = view.step, kid = view.mode === 'kid';
   const usable = view.hand.some((c) => c.targets?.length || c.alt?.length);
   if (fresh && !s.played) { sfx.turn(); stage.folk[view.me].play('hop'); }
+  const my = folkOf(view.players[view.me].folk);
+  if (sel?.ult) {
+    pickable = sel.targets;
+    speak(my.ult.ico, `${my.ult.name}：點一個人`, { voice: `${my.ult.name}。${my.ult.tip}。點一個人。`, hot: true });
+    G.act.append(iconBtn('no', '取消', () => { sfx.back(); sel = null; render(); }, 'rose'));
+    return;
+  }
   if (sel) {
     const d = CARDS[sel.as || sel.type];
     pickable = sel.first !== undefined ? alive().filter((i) => i !== sel.first) : sel.targets;
@@ -533,6 +559,14 @@ function renderTurn(fresh) {
     speak(sel.as || sel.type, `${d.name}：${text}`, { voice: `${d.name}。${sel.first === undefined ? d.tip + '。' : ''}${text}。`, hot: true });
     G.act.append(iconBtn('no', '取消', () => { sfx.back(); sel = null; render(); }, 'rose'));
     return;
+  }
+  if (s.ult) {
+    const b = iconBtn(my.ult.ico, `絕招：${my.ult.name}，${my.ult.tip}`, () => {
+      if (s.ult.to) { sel = { ult: true, targets: s.ult.to }; sfx.select(); render(); } else { say(`${my.ult.name}。`); act({ do: 'ult' }); }
+    }, 'ultb');
+    b.style.setProperty('--b', my.ult.color);
+    b.append(Object.assign(icon('ult'), { className: 'i tag' }));
+    G.act.append(b);
   }
   if (kid) {
     if (usable) speak('finger', '點一張卡片', { voice: '輪到你了，點一張卡片。', hot: true });
@@ -596,13 +630,15 @@ function tapSeat(i) {
   if (modal) return;
   const s = view.step;
   if (!pickable.includes(i)) return showPlayer(i);
-  sfx.select();
+  if (s.type !== 'night') sfx.select(); // 晚上選人不出聲
   if (s.type === 'night' || s.type === 'dawn') {
     pickable = []; stage.setPicks([]); hideFinger();
     act({ do: 'pick', to: i });
+    if (s.type === 'night') { doze(); renderLabels(); }
     return;
   }
   if (!sel) return;
+  if (sel.ult) { sel = null; pickable = []; stage.setPicks([]); hideFinger(); return act({ do: 'ult', to: i }); }
   if (CARDS[sel.type].two && sel.first === undefined) { sel.first = i; return render(); }
   const a = { do: 'play', card: sel.id, to: sel.first ?? i };
   if (sel.first !== undefined) a.to2 = i;
@@ -702,7 +738,7 @@ function showRecall() {
 function showPlayer(i) {
   const p = view.players[i], f = folkOf(p.folk);
   say(`${p.name}，${f.name}。`);
-  openModal([h('div.who', h('div.pic', h('img', { src: face(p.folk), alt: '' })), h('div', p.name === f.name ? p.name : `${p.name}（${f.name}）`)), view.perks && h('p', f.perk),
+  openModal([h('div.who', h('div.pic', h('img', { src: face(p.folk), alt: '' })), h('div', p.name === f.name ? p.name : `${p.name}（${f.name}）`)), view.perks && h('p', f.perk), view.ults && h('p.perk', h('b', `絕招「${f.ult.name}」`), p.ulted ? '用過了' : f.ult.tip),
     h('div.pickrow', { style: '--cw:64px' }, p.tryals.map((t) => tryalCard(t, null, i === view.me ? false : true))),
     p.blue.length > 0 && h('div.gloss', [...new Set(p.blue)].map(glossRow))]);
   modal.dataset.keep = 'info';
@@ -725,7 +761,7 @@ function bubble(seat, e) {
   const b = h('div.bub', e);
   l.el.append(b);
   sfx.pop();
-  stage.folk[seat]?.play(e === '😱' || e === '😭' ? 'shake' : 'hop');
+  stage.folk[seat]?.play(e === '😱' || e === '😭' ? 'shake' : e === '🤔' ? `${view.players[seat].folk}-idle` : e === '😆' ? 'cheer' : 'hop');
   setTimeout(() => b.remove(), 2200);
 }
 const glossRow = (t) => h('button', { onclick: () => say(`${CARDS[t].name}。${CARDS[t].tip}。`) }, icon(t), h('span', CARDS[t].name, h('small', CARDS[t].tip)));
@@ -740,7 +776,7 @@ function showHelp(mode = null) {
   const list = mode === 'kid' ? ['accuse', 'evidence', 'alibi', 'stocks', 'conspiracy', 'night'] : Object.keys(CARDS);
   openModal([h('h2', '怎麼玩'), h('div.steps', steps.map(([ics, t]) => h('button', { onclick: () => say(t) }, h('div.pics', ics.map((i) => icon(i))), h('span', t)))),
     h('h2', '卡片'), h('div.gloss', list.map(glossRow)),
-    mode !== 'kid' && h('h2', '角色'), mode !== 'kid' && h('div.gloss', FOLK.map((f) => h('button', { onclick: () => say(`${f.name}。${f.perk}。`) }, h('div.pic', h('img', { src: face(f.id), alt: '' })), h('span', f.name, h('small', f.perk)))))]);
+    h('h2', '角色和絕招'), h('p', '絕招每局可以用一次，開房間時可以關掉'), h('div.gloss', FOLK.map((f) => h('button', { onclick: () => say(`${f.name}。${mode === 'kid' ? '' : `${f.perk}。`}絕招，${f.ult.name}。${f.ult.tip}。`) }, h('div.pic', h('img', { src: face(f.id), alt: '' })), h('span', f.name, mode !== 'kid' && h('small', f.perk), h('small', `絕招「${f.ult.name}」${f.ult.tip}`)))))]);
   keepModal();
   if (!mode) say(steps.map((s) => s[1]).join(''));
 }
@@ -862,8 +898,44 @@ async function animate(e, next) {
     case 'perk':
       speak(face(P[e.seat].folk), `${folkOf(P[e.seat].folk).name}用了能力`);
       sfx.good();
-      stage.folk[e.seat].play('hop');
+      stage.folk[e.seat].play(`${P[e.seat].folk}-idle`);
+      stage.burst(pos(e.seat, 1.6), folkOf(P[e.seat].folk).ult.color, 12, 2.6, 0.55);
       return wait(900);
+    case 'ult': {
+      const f = folkOf(e.folk), u = f.ult, name = P[e.seat].name;
+      closeStep(); hideFinger(); stage.setPicks([]);
+      speak(u.ico, `${name}：${u.name}`, { voice: `${name}，${u.name}！` });
+      await ultCut({ img: face(e.folk, 'bold'), name: u.name, who: name, ico: u.ico, color: u.color });
+      P[e.seat].ulted = true;
+      stage.focus(e.seat, 950);
+      stage.folk[e.seat].play(`${e.folk}-ult`);
+      stage.swirl(e.seat, u.color);
+      sfx.whoosh();
+      await wait(900);
+      const good = ['girl', 'doctor', 'priest', 'maid', 'housewife', 'farmer', 'landlord', 'child'].includes(e.folk);
+      const everyone = ['housewife', 'farmer'].includes(e.folk);
+      const hit = everyone ? shown.players.map((p, i) => (p.alive ? i : -1)).filter((i) => i >= 0) : [e.to ?? e.seat];
+      await Promise.all(hit.filter((i) => i !== e.seat).map((i) => stage.throwIcon(e.seat, i, u.ico, { spin: e.folk === 'strong' })));
+      hit.forEach((i) => {
+        stage.flash(pos(i), u.color, everyone ? 3.5 : 6);
+        stage.burst(pos(i), u.color, everyone ? 8 : 22, 4, 0.7);
+        if (i !== e.seat) stage.folk[i].play(good ? 'cheer' : e.folk === 'teller' ? 'shake' : 'hit');
+      });
+      if (e.folk === 'judge' || e.folk === 'strong') { sfx.gavel(); stage.shake(0.35); } else if (good) sfx.good(); else sfx.star();
+      e.red.forEach((n, i) => { P[i].red = n; });
+      if (e.folk === 'minister') P[e.to].naps++;
+      if (e.folk === 'doctor') P[e.to].naps = 0;
+      if (e.folk === 'priest') P[e.to].bless = true;
+      if (e.folk === 'child') P[e.seat].hide = true;
+      renderLabels();
+      if (e.folk === 'teller' && e.seat === next.me && next.saw) {
+        say(`${P[next.saw.seat].name}有一張${TRYALS[next.saw.type].name}。`);
+        openModal([h('div.who', h('div.pic', h('img', { src: face(P[next.saw.seat].folk), alt: '' })), h('span', P[next.saw.seat].name)), h('h2', '你偷偷看到'), h('div.pickrow', cardEl(next.saw.type, null, 'new')), h('p', '只有你看得到')], { closable: false });
+        await wait(2200);
+        closeModal();
+      }
+      return wait(450);
+    }
     case 'cat':
       speak('cat', `黑貓跟著${P[e.seat].name}`);
       sfx.meow();
@@ -876,21 +948,43 @@ async function animate(e, next) {
       setPhase('night', '夜晚');
       setMood('night');
       sfx.night();
-      say('天黑了，女巫出來了。');
+      speak('night', '天黑請閉眼', { voice: null });
+      say('天黑請閉眼。', { must: true });
       await iris(() => { stage.world.target = 1; stage.world.k = 0.8; stage.folk.forEach((f) => { if (!f.ghost) f.mood = 'sleep'; }); stage.world.fly_by(); stage.look = { pos: stage.home.pos.clone().setY(3.2), at: stage.home.at.clone().setY(8.5).setZ(-20) }; stage.camPos.copy(stage.look.pos); stage.camAt.copy(stage.look.at); });
       await band({ text: '夜晚', ico: 'night', color: '#2a2f7a', edge: '#8fa4ff', lines: false });
-      await wait(450);
+      await wait(300);
+      G.low.classList.add('asleep');
+      G.dream.shut('none');
+      sfx.lullaby();
+      await chant('night', '天黑請閉眼', 1900);
       stage.unfocus();
       return;
+    // 每一台裝置的畫面字幕、旁白、聲音都一樣，只有被叫到的人眼睛會張開
+    case 'nightcall': {
+      const witch = e.who === 'witch';
+      pickable = []; stage.setPicks([]); hideFinger();
+      G.dream.shut('none');
+      sfx.owl();
+      say(witch ? '女巫請睜眼，選一個人。' : '女巫請閉眼。警長請睜眼，選一個要保護的人。', { must: true });
+      if (!witch) await chant('witch', '女巫請閉眼', 1500);
+      sfx.call();
+      if (next.step.part === e.who && next.step.role) G.dream.open(); else G.dream.shut(witch ? 'stars' : 'sheep');
+      return chant(witch ? 'witch' : 'constable', witch ? '女巫請睜眼' : '警長請睜眼', 1800);
+    }
     case 'sunrise':
       closeStep(); hideFinger(); stage.setPicks([]);
-      setPhase('constable', '天亮了');
-      sfx.morning();
-      say('天亮了。');
+      setPhase('sun', '天亮了');
+      sfx.rooster();
+      say('天亮了，請睜開眼睛。', { must: true });
+      G.dream.shut('none');
       stage.world.target = 0;
       setMood('dusk');
       stage.folk.forEach((f) => { if (!f.ghost) { f.mood = 'calm'; f.play('hop'); } });
-      await band({ text: '天亮了', ico: 'constable', color: '#ff9a4a', edge: '#fff3d6', long: true });
+      G.dream.open();
+      G.low.classList.remove('asleep');
+      setTimeout(() => sfx.morning(), 700);
+      await wait(650);
+      await band({ text: '天亮了', ico: 'sun', color: '#ff9a4a', edge: '#fff3d6', long: true });
       return;
     case 'safe':
       stage.focus(e.seat, 1400);

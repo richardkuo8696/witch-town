@@ -36,13 +36,15 @@ export function outline(w) {
 
 const cache = new Map();
 const memo = (key, make) => { if (!cache.has(key)) { const g = make(); cache.set(key, g.index ? g.toNonIndexed() : g); } return cache.get(key); };
+const lite = matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('lite');
+const seg = (n) => (lite && n > 6 ? Math.max(6, Math.round(n * 0.62)) : n);
 export const G = {
-  ball: (n = 14) => memo(`b${n}`, () => new THREE.SphereGeometry(1, n, Math.round(n * 0.7))),
-  cap: (t = 0.5, n = 18) => memo(`c${t},${n}`, () => new THREE.SphereGeometry(1, n, 10, 0, Math.PI * 2, 0, Math.PI * t)),
-  cyl: (a = 1, b = 1, n = 14) => memo(`y${a},${b},${n}`, () => new THREE.CylinderGeometry(a, b, 1, n)),
+  ball: (n = 14) => ((n = seg(n)), 0) || memo(`b${n}`, () => new THREE.SphereGeometry(1, n, Math.round(n * 0.7))),
+  cap: (t = 0.5, n = 18) => ((n = seg(n)), 0) || memo(`c${t},${n}`, () => new THREE.SphereGeometry(1, n, lite ? 5 : 8, 0, Math.PI * 2, 0, Math.PI * t)),
+  cyl: (a = 1, b = 1, n = 14) => ((n = seg(n)), 0) || memo(`y${a},${b},${n}`, () => new THREE.CylinderGeometry(a, b, 1, n)),
   cone: (n = 14) => memo(`k${n}`, () => new THREE.ConeGeometry(1, 1, n, 1)),
-  box: (r = 0.12) => memo(`x${r}`, () => new RoundedBoxGeometry(1, 1, 1, 2, r)),
-  ring: (t = 0.2, arc = 1) => memo(`r${t},${arc}`, () => new THREE.TorusGeometry(1, t, 8, 22, Math.PI * 2 * arc)),
+  box: (r = 0.12) => memo(`x${r}`, () => (lite ? new THREE.BoxGeometry(1, 1, 1) : new RoundedBoxGeometry(1, 1, 1, 1, r))),
+  ring: (t = 0.2, arc = 1) => memo(`r${t},${arc}`, () => new THREE.TorusGeometry(1, t, lite ? 4 : 6, Math.max(6, Math.round((lite ? 14 : 20) * Math.max(0.5, arc))), Math.PI * 2 * arc)),
   lathe: (pts, n = 18) => memo(`l${n}${pts}`, () => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), n)),
   // 歪歪的巫婆帽尖頂，整座小鎮屋頂的共同造型
   hat: (n = 12, bend = 0.5) => memo(`h${n},${bend}`, () => {
@@ -62,18 +64,24 @@ export const G = {
 };
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Color();
+// 上色：單色，或由下到上的漸層 [下, 上]，衣服和頭髮看起來才有層次
+function paint(g, color) {
+  const p = g.attributes.position, a = new Float32Array(p.count * 3);
+  const lo = new THREE.Color(Array.isArray(color) ? color[0] : color), hi = Array.isArray(color) ? new THREE.Color(color[1]) : lo;
+  let y0 = 0, h = 1;
+  if (hi !== lo) { g.computeBoundingBox(); y0 = g.boundingBox.min.y; h = g.boundingBox.max.y - y0 || 1; }
+  for (let i = 0; i < p.count; i++) { C.copy(lo).lerp(hi, hi === lo ? 0 : (p.getY(i) - y0) / h); a[i * 3] = C.r; a[i * 3 + 1] = C.g; a[i * 3 + 2] = C.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+}
 export class Kit {
   constructor() { this.parts = []; }
   add(geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0]) {
     const g = geo.clone();
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(k === 'color' && color === null)) g.deleteAttribute(k);
     E.set(...r);
     S.set(...(typeof s === 'number' ? [s, s, s] : s));
     g.applyMatrix4(M.compose(P.set(...p), Q.setFromEuler(E), S));
-    C.set(color);
-    const a = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < a.length; i += 3) { a[i] = C.r; a[i + 1] = C.g; a[i + 2] = C.b; }
-    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    if (color !== null) paint(g, color);
     this.parts.push(g);
     return this;
   }

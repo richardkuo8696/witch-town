@@ -1,12 +1,12 @@
-<body style="margin:0;background:#8d83b8"><div id="o" style="display:flex;flex-wrap:wrap;width:1300px"></div><script type="module">
+<body style="margin:0;background:#8d83b8"><script type="module">
 import * as THREE from 'three';
-import {portraits,Folk} from '/src/scene/folk.js';
+import {Folk} from '/src/scene/folk.js';
 import {FOLK} from '/src/cards.js';
-const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
-const p=portraits(r,FOLK.map(f=>f.id),256);
-for(const f of FOLK){const i=new Image(170);i.src=p[f.id];o.append(i)}
-const s=new THREE.Scene();s.background=new THREE.Color(0x6d64a0);s.add(new THREE.HemisphereLight(0xfff2e0,0x9a86c9,2.2));const d=new THREE.DirectionalLight(0xfff0d8,2.6);d.position.set(-2,3,4);s.add(d);
-FOLK.forEach((f,i)=>{const k=new Folk(f.id);k.root.position.set((i%8-3.5)*1.7,-(i>>3)*2.9,0);k.root.rotation.y=.25;if(i==13)k.wearHat();if(i==14)k.makeGhost();if(i==1)k.play('throw');k.update(.3);s.add(k.root)});
-const c=new THREE.PerspectiveCamera(26,1300/560,.1,50);c.position.set(0,-.2,12.6);c.lookAt(0,-.45,0);r.setSize(1300,560);r.render(s,c);document.body.append(r.domElement);
-document.title='ready';
+import '@fontsource/huninn/400.css';await document.fonts.load('20px Huninn','少女');
+const Q=new URLSearchParams(location.search),ids=Q.get('ids')?.split(',')||FOLK.map(f=>f.id),cols=+Q.get('cols')||5,W=+Q.get('w')||1500,cell=W/cols,ch=cell*1.28;
+const rows=Math.ceil(ids.length/cols),r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.toneMapping=THREE.NoToneMapping;r.setSize(W,ch*rows);r.autoClear=false;r.setScissorTest(true);
+const s=new THREE.Scene();s.background=new THREE.Color(0x8d83b8);s.add(new THREE.HemisphereLight(0xfff2e0,0x9a86c9,2.2));const d=new THREE.DirectionalLight(0xfff0d8,2.6);d.position.set(-2,3,4);s.add(d);
+const c=new THREE.PerspectiveCamera(24,cell/ch,.1,50);c.position.set(+Q.get('x')||0,1.35,+Q.get('z')||6.9);c.lookAt(0,+Q.get('cy')||1.12,0);
+let tri=0;ids.forEach((id,i)=>{const k=new Folk(id,300);k.root.rotation.y=+(Q.get('ry')??.3);const m=Q.get('move');if(m){k.play(m==='idle'?id+'-idle':m)}k.mood=Q.get('mood')||'calm';k.blinkAt=9;for(let t=0;t<(+Q.get('t')||.3);t+=.033)k.update(.033);if(!m)k.act=null;s.add(k.root);const y=(rows-1-(i/cols|0))*ch,x=(i%cols)*cell;r.setViewport(x,y,cell,ch);r.setScissor(x,y,cell,ch);r.render(s,c);tri=Math.max(tri,r.info.render.triangles);s.remove(k.root)});
+document.body.append(r.domElement);if(Q.has('names')){document.body.style.position='relative';ids.forEach((id,i)=>{const e=document.createElement('b');e.textContent=FOLK.find(f=>f.id===id).name;e.style.cssText=`position:absolute;left:${i%cols*cell}px;top:${(i/cols|0)*ch+ch*.89}px;width:${cell}px;text-align:center;font:${cell*.095}px Huninn,sans-serif;color:#fff;-webkit-text-stroke:7px #2a1b3d;paint-order:stroke fill`;document.body.append(e)})}window.tri=tri;document.title='ready';
 </script>

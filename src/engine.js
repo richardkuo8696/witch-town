@@ -14,9 +14,10 @@ export function makeRng(seed) {
 const NOT_FOR_TWO = ['asylum', 'piety', 'match', 'cat', 'scapegoat', 'robbery'];
 
 export class Game {
-  constructor({ players, mode = 'kid', perks = true, seed = Date.now() }) {
+  constructor({ players, mode = 'kid', perks = true, ults = false, seed = Date.now() }) {
     this.mode = mode;
     this.perks = perks && mode === 'classic';
+    this.ults = ults;
     this.rules = MODES[mode];
     this.rng = makeRng(seed);
     this.events = [];
@@ -28,7 +29,7 @@ export class Game {
     this.winner = null;
     this.players = players.map((p, i) => ({
       seat: i, name: p.name, folk: p.folk, alive: true, tryals: [], hand: [], blue: [],
-      red: 0, naps: 0, wasWitch: false, used: 0,
+      red: 0, naps: 0, wasWitch: false, used: 0, ulted: false, hide: false, bless: false,
     }));
     this.deal();
   }
@@ -138,6 +139,7 @@ export class Game {
     if (got) this.emit('draw', { seat: p.seat, n: got });
     const fresh = p.hand.slice(before);
     if (then === 'end' && this.has(p, 'landlord') && fresh.length === 2 && fresh.every((c) => c.type === 'accuse')) {
+      this.emit('perk', { seat: p.seat, folk: 'landlord' });
       return this.drawMany(p, 1, 'bonus');
     }
     return false;
@@ -153,6 +155,7 @@ export class Game {
       this.emit('napped', { seat: p.seat });
       p = this.leftOf(p.seat);
     }
+    p.hide = false;
     this.turn = p.seat;
     this.emit('turn', { seat: p.seat });
     if (this.mode === 'kid') {
@@ -162,9 +165,11 @@ export class Game {
     this.actStep();
   }
   actStep() { this.setStep({ type: 'turn', seat: this.turn, played: 0 }); }
-  resumeTurn() {
+  // ult：絕招引起的審判不算出牌，審判完照樣接著玩
+  resumeTurn(ult = null) {
     if (this.checkOver()) return;
     const p = this.players[this.turn];
+    if (p.alive && ult) return this.setStep({ type: 'turn', seat: this.turn, played: ult.played });
     if (!p.alive || this.mode === 'kid') return this.endTurn();
     this.setStep({ type: 'turn', seat: this.turn, played: 1 });
   }
@@ -178,7 +183,7 @@ export class Game {
     const c = CARDS[type];
     return this.alive().filter((p) => {
       if (p.seat === seat || p.seat === first) return false;
-      if (c.color === 'red') return !this.hasBlue(p, 'piety');
+      if (c.color === 'red') return this.blamable(p);
       if (first !== null) return true;
       switch (type) {
         case 'alibi': return p.red > 0;
@@ -192,6 +197,7 @@ export class Game {
       }
     }).map((p) => p.seat);
   }
+  blamable(p) { return !p.hide && !this.hasBlue(p, 'piety'); }
   playable(seat, type) {
     const t = this.targets(seat, type);
     if (!CARDS[type].two) return t.length > 0;
@@ -237,7 +243,7 @@ export class Game {
     const accused = def.color === 'red' ? a : type === 'scapegoat' ? b : null;
     if (accused && accused.red >= this.limit(accused, p)) {
       accused.red = 0;
-      if (this.has(p, 'girl')) this.gift(p, 2);
+      if (this.has(p, 'girl')) { this.emit('perk', { seat: p.seat, folk: 'girl' }); this.gift(p, 2); }
       this.setStep({ type: 'reveal', by: p.seat, target: accused.seat, cause: 'red' });
       return true;
     }
@@ -262,7 +268,7 @@ export class Game {
     t.up = true;
     this.emit('reveal', { seat: p.seat, idx, type: t.type, cause });
     if (cause !== 'brave') {
-      for (const o of this.alive()) if (o !== p && this.has(o, 'housewife')) this.gift(o, 1);
+      for (const o of this.alive()) if (o !== p && this.has(o, 'housewife')) { this.emit('perk', { seat: o.seat, folk: 'housewife' }); this.gift(o, 1); }
     }
     if (t.type === 'witch' || this.hidden(p).length === 0) this.kill(p, t.type === 'witch' ? 'witch' : 'empty');
   }
@@ -274,9 +280,11 @@ export class Game {
     p.alive = false;
     p.naps = 0;
     p.red = 0;
+    const left = p.hand.length + p.blue.length;
     (heir ? heir.hand : this.discard).push(...p.hand.splice(0), ...p.blue.splice(0));
     for (const t of p.tryals) t.up = true;
     this.emit('die', { seat: p.seat, cause, witch: p.wasWitch });
+    if (heir && left) this.emit('perk', { seat: heir.seat, folk: 'farmer' });
     if (linked) this.kill(linked, 'match');
     if (this.alive().length === 2) for (const o of this.alive()) o.blue = [];
   }
@@ -328,10 +336,20 @@ export class Game {
   // ── 夜晚 ──
   startNight() {
     this.emit('nightfall');
-    this.setStep({ type: 'night', done: {}, witchVotes: {}, shield: null });
+    this.callNight('witch', {}, null);
   }
+  // 天黑請閉眼：先叫女巫，再叫警長。規則不變，只是分兩次睜眼
+  callNight(part, witchVotes, shield) {
+    this.emit('nightcall', { who: part });
+    this.setStep({ type: 'night', part, done: {}, witchVotes, shield });
+  }
+  nightCalled() {
+    if (this.step.part === 'witch') return this.alive().filter((p) => p.wasWitch);
+    return this.alive().filter((p) => this.isConstable(p));
+  }
+  // 女巫手上有警長卡時不能保護人，但還是要「叫」警長並等一下，否則大家會猜到
+  nightDecoy(seat) { return this.step.type === 'night' && this.step.part === 'constable' && this.players[seat].wasWitch; }
   isConstable(p) { return p.alive && p.tryals.some((t) => t.type === 'constable' && !t.up); }
-  nightRole(p) { return p.wasWitch ? 'witch' : this.isConstable(p) ? 'constable' : 'wish'; }
   finishNightPick() {
     const votes = Object.values(this.step.witchVotes);
     const count = {};
@@ -354,11 +372,12 @@ export class Game {
     }
     const v = this.victim === null ? null : this.players[this.victim];
     if (v && v.alive) {
-      const why = this.shield === v.seat ? 'shield' : brave.has(v.seat) ? 'brave' : this.hasBlue(v, 'asylum') ? 'asylum' : null;
+      const why = this.shield === v.seat || v.bless ? 'shield' : brave.has(v.seat) ? 'brave' : this.hasBlue(v, 'asylum') ? 'asylum' : null;
       if (why) this.emit('safe', { seat: v.seat, why });
       else this.kill(v, 'night');
     }
     this.victim = null;
+    for (const p of this.players) p.bless = false;
     this.round++;
     this.rebuildDeck();
     if (this.checkOver()) return;
@@ -396,6 +415,67 @@ export class Game {
     return true;
   }
 
+  // ── 絕招：每局一次，在自己的回合用，不佔用出牌或抽牌 ──
+  // 回傳 null 表示現在不能用；to 是可以選的人，不用選人的絕招 to 是 null
+  ultFor(p) {
+    if (!this.ults || !p.alive || p.ulted) return null;
+    const all = this.alive(), rest = all.filter((o) => o !== p);
+    const pick = (list) => (list.length ? { to: list.map((o) => o.seat) } : null);
+    switch (p.folk) {
+      case 'girl': return pick(all.filter((o) => o.red > 0));
+      case 'doctor': return pick(all.filter((o) => o.red > 0 || o.naps > 0));
+      case 'judge': return pick(rest.filter((o) => this.blamable(o)));
+      case 'strong': return p.red > 0 ? pick(rest.filter((o) => this.blamable(o))) : null;
+      case 'housewife': return all.some((o) => o.red > 0) ? { to: null } : null;
+      case 'priest': return pick(all);
+      case 'beggar': case 'officer': return pick(rest.filter((o) => o.hand.length > 0 && !this.has(o, 'beggar')));
+      case 'landlord': case 'child': case 'farmer': return { to: null };
+      default: return pick(rest);
+    }
+  }
+  // 從牌堆拿最上面的普通卡，跳過黑色卡
+  treat(p, n) {
+    let got = 0;
+    for (let i = this.deck.length - 1; i >= 0 && got < n; i--) {
+      if (CARDS[this.deck[i].type].color === 'black') continue;
+      p.hand.push(this.deck.splice(i, 1)[0]);
+      got++;
+    }
+    return got;
+  }
+  ult(p, to) {
+    const can = this.ultFor(p);
+    if (!can || (can.to && !can.to.includes(to))) return false;
+    const o = can.to ? this.players[to] : null, kid = this.mode === 'kid', played = this.step.played;
+    const ev = { seat: p.seat, folk: p.folk, to: o ? o.seat : null };
+    const grab = (from, n) => Array.from({ length: Math.min(n, from.length) }, () => from.splice(Math.floor(this.rng() * from.length), 1)[0]);
+    p.ulted = true;
+    switch (p.folk) {
+      case 'girl': o.red = Math.max(0, o.red - 4); break;
+      case 'doctor': o.red = 0; o.naps = 0; break;
+      case 'judge': o.red += kid ? 1 : 3; break;
+      case 'strong': { const n = Math.min(3, p.red); p.red -= n; o.red += n; break; }
+      case 'housewife': for (const x of this.alive()) x.red = Math.max(0, x.red - (kid ? 1 : 2)); break;
+      case 'minister': o.naps++; break;
+      case 'teller': { const idx = this.pick(this.hidden(o)); p.saw = { seat: o.seat, type: o.tryals[idx].type, no: this.stepNo }; break; } // 只有說書人的畫面收得到
+      case 'priest': o.bless = true; break;
+      case 'tailor': [p.hand, o.hand] = [o.hand, p.hand]; break;
+      case 'maid': this.treat(p, 2); this.treat(o, 1); break;
+      case 'beggar': p.hand.push(...grab(o.hand, 2)); break;
+      case 'officer': this.discard.push(...grab(o.hand, 2)); break;
+      case 'landlord': this.treat(p, 3); break;
+      case 'child': p.hide = true; break;
+      case 'farmer': for (const x of this.alive()) this.treat(x, x === p ? 2 : 1); break;
+    }
+    ev.red = this.players.map((x) => x.red);
+    this.emit('ult', ev);
+    if (o && (p.folk === 'judge' || p.folk === 'strong') && o.red >= this.limit(o, p)) {
+      o.red = 0;
+      this.setStep({ type: 'reveal', by: p.seat, target: o.seat, cause: 'red', ult: { played } });
+    } else this.setStep({ type: 'turn', seat: p.seat, played });
+    return true;
+  }
+
   // ── 還在等誰 ──
   waiting() {
     const s = this.step;
@@ -404,6 +484,7 @@ export class Game {
       case 'turn': return [s.seat];
       case 'reveal': return [s.by];
       case 'over': return [];
+      case 'night': return this.nightCalled().filter((p) => !(p.seat in s.done)).map((p) => p.seat);
       default: return rest();
     }
   }
@@ -442,6 +523,7 @@ export class Game {
           if (!this.drawMany(p, 2, 'end')) this.endTurn();
           return true;
         }
+        if (a.do === 'ult') return this.ult(p, a.to);
         if (a.do === 'top') return this.arrange(p, a.id);
         if (a.do === 'recall') return this.recall(p, a.ids);
         if (a.do === 'end' && (this.mode === 'kid' || s.played)) { this.endTurn(); return true; }
@@ -450,9 +532,9 @@ export class Game {
         const t = this.players[s.target];
         if (a.do !== 'flip' || !this.hidden(t).includes(a.idx)) return false;
         this.flip(t, a.idx, s.cause);
-        if (s.cause === 'red' && this.has(p, 'child')) p.red = 0;
+        if (s.cause === 'red' && this.has(p, 'child')) { if (p.red) this.emit('perk', { seat: p.seat, folk: 'child' }); p.red = 0; }
         if (s.cause === 'cat') this.conspiracyPick();
-        else this.resumeTurn();
+        else this.resumeTurn(s.ult);
         return true;
       }
       case 'conspiracy': {
@@ -463,12 +545,14 @@ export class Game {
         return true;
       }
       case 'night': {
-        if (a.do !== 'pick' || a.to === seat || !this.players[a.to]?.alive) return false;
+        const decoy = this.nightDecoy(seat);
+        if (!decoy && (a.do !== 'pick' || a.to === seat || !this.players[a.to]?.alive)) return false;
         s.done[seat] = 1;
-        const role = this.nightRole(p);
-        if (role === 'witch') s.witchVotes[seat] = { to: a.to, w: isBot ? 1 : 100 };
-        if (this.isConstable(p) && role === 'constable') s.shield = a.to;
-        if (!this.waiting().length) this.finishNightPick();
+        if (s.part === 'witch') s.witchVotes[seat] = { to: a.to, w: isBot ? 1 : 100 };
+        else if (!decoy) s.shield = a.to;
+        if (this.waiting().length) return true;
+        if (s.part === 'witch' && this.alive().some((p) => this.isConstable(p))) this.callNight('constable', s.witchVotes, null);
+        else this.finishNightPick();
         return true;
       }
       case 'confess':
@@ -487,11 +571,12 @@ export class Game {
     const over = !!this.winner;
     const waiting = this.waiting();
     const step = { type: s.type, no: s.no, waiting };
+    if (s.type === 'night') Object.assign(step, { part: s.part, waiting: waiting.includes(seat) && !this.nightDecoy(seat) ? [seat] : [] }); // 不能讓別人知道在等誰
     if (s.type === 'turn') { step.seat = s.seat; step.played = s.played; }
     if (s.type === 'reveal') Object.assign(step, { by: s.by, target: s.target, cause: s.cause });
     const mine = waiting.includes(seat);
     if (mine && s.type === 'conspiracy') step.from = this.leftOf(seat).seat;
-    if (mine && s.type === 'night') step.role = this.nightRole(me);
+    if (step.part && step.waiting.length) step.role = s.part;
     if (mine && s.type === 'dawn') step.role = me.wasWitch ? 'witch' : 'wish';
     const hand = me.hand.map((c) => {
       const v = { id: c.id, type: c.type };
@@ -504,13 +589,14 @@ export class Game {
       if (this.canArrange(me)) step.arrange = this.deck.slice(-8).reverse().map(brief);
       if (this.canRecall(me)) step.recall = this.recallable().map(brief);
     }
+    if (mine && s.type === 'turn') step.ult = this.ultFor(me);
     if (mine && s.type === 'confess') step.skipFlip = this.canSkipFlip(me);
     return {
-      me: seat, mode: this.mode, perks: this.perks, limit: this.rules.limit, round: this.round,
+      me: seat, mode: this.mode, perks: this.perks, ults: this.ults, saw: me.saw || null, limit: this.rules.limit, round: this.round,
       deck: this.deck.length, step, winner: this.winner, hand, got: me.got || 0, iAmWitch: me.wasWitch,
       witches: me.wasWitch || over ? this.players.filter((p) => p.wasWitch).map((p) => p.seat) : [],
       players: this.players.map((p) => ({
-        name: p.name, folk: p.folk, alive: p.alive, red: p.red, limit: this.limit(p), naps: p.naps,
+        name: p.name, folk: p.folk, alive: p.alive, red: p.red, limit: this.limit(p), naps: p.naps, ulted: p.ulted, hide: p.hide, bless: p.bless,
         hand: p.hand.length, blue: p.blue.map((c) => c.type),
         tryals: p.tryals.map((t) => ({ up: t.up, type: t.up || p.seat === seat || over ? t.type : null, id: p.seat === seat ? t.id : 0 })),
       })),

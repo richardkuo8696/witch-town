@@ -111,6 +111,10 @@ export const sfx = {
   witch() { [60, 63, 66, 69].forEach((n, i) => tone(N(n), { t: i * 0.05, d: 1.3, v: 0.16, type: 'sawtooth', to: N(n - 5) })); [84, 80, 84, 79, 75].forEach((n, i) => tone(N(n), { t: 0.5 + i * 0.11, d: 0.14, v: 0.14, type: 'square', to: N(n - 3) })); },
   ghost() { tone(420, { d: 0.9, v: 0.25, to: 820, a: 0.1 }); tone(426, { t: 0.06, d: 0.95, v: 0.18, to: 860, a: 0.1 }); },
   night() { bell(48, 0, 0.4, 3); bell(48, 0.9, 0.35, 3); tone(390, { t: 1.6, d: 0.25, v: 0.2, to: 350 }); tone(390, { t: 1.95, d: 0.55, v: 0.2, to: 330 }); },
+  owl() { tone(392, { d: 0.22, v: 0.2, to: 360 }); tone(392, { t: 0.32, d: 0.5, v: 0.2, to: 340 }); },
+  lullaby() { [84, 79, 76, 72, 67].forEach((n, i) => bell(n, i * 0.2, 0.13, 1.4)); },
+  call() { bell(64, 0, 0.26, 1.8); bell(71, 0.16, 0.18, 1.8); },
+  rooster() { [[620, 760, 0.14], [760, 700, 0.12], [820, 1080, 0.3], [1060, 560, 0.55]].reduce((t, [a, b, d]) => { tone(a, { t, d, v: 0.13, to: b, type: 'sawtooth', a: 0.02 }); return t + d * 0.85; }, 0); },
   morning() { [60, 64, 67, 72, 76, 79].forEach((n, i) => bell(n, i * 0.09, 0.16, 1.2)); },
   wind() { noise({ d: 1.5, f: 400, to: 1800, v: 0.35, q: 2.5 }); noise({ t: 0.4, d: 1.2, f: 1600, to: 300, v: 0.25, q: 3 }); },
   meow() { tone(620, { d: 0.45, v: 0.2, to: 480, type: 'sawtooth', a: 0.08 }); tone(930, { d: 0.4, v: 0.1, to: 700, a: 0.08 }); },
@@ -199,9 +203,9 @@ function findVoice() {
   voice = nice(tw) || nice(zh) || null;
 }
 if (window.speechSynthesis) { findVoice(); speechSynthesis.onvoiceschanged = findVoice; }
-export function say(text, { force = false } = {}) {
+export function say(text, { force = false, must = false } = {}) {
   if (!window.speechSynthesis || (!store.voice && !force) || !text || quiet()) return;
-  if (micOn && telling) return;
+  if (micOn && telling && !must) return;
   if (!voice) findVoice();
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);

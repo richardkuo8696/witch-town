@@ -9,8 +9,8 @@ const seats = (n) => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, folk:
 function census(g) {
   return g.deck.length + g.discard.length + g.players.reduce((n, p) => n + p.hand.length + p.blue.length, 0);
 }
-function run(n, mode, perks, seed) {
-  const g = new Game({ players: seats(n), mode, perks, seed });
+function run(n, mode, perks, seed, ults = false) {
+  const g = new Game({ players: seats(n), mode, perks, seed, ults });
   const rng = makeRng(seed + 99);
   const bots = g.players.map(() => new Bot(rng));
   const count = { witch: 0, constable: 0, town: 0 };
@@ -77,9 +77,24 @@ test('警長擋得住女巫', () => {
   const g = new Game({ players: seats(4), mode: 'kid', seed: 8 });
   g.players.forEach((p, i) => { p.tryals = ['town', 'town', i === 0 ? 'witch' : i === 1 ? 'constable' : 'town'].map((type, id) => ({ id, type, up: false })); p.wasWitch = i === 0; });
   g.startNight();
-  for (const [s, to] of [[0, 2], [1, 2], [2, 3], [3, 2]]) assert.ok(g.act(s, { do: 'pick', to }));
+  assert.deepEqual(g.view(2).step.waiting, [], '別人看不出在等誰');
+  assert.equal(g.act(1, { do: 'pick', to: 2 }), false, '還沒叫到警長');
+  assert.ok(g.act(0, { do: 'pick', to: 2 }));
+  assert.equal(g.step.part, 'constable');
+  assert.ok(g.act(1, { do: 'pick', to: 2 }));
   assert.ok(g.players[2].alive);
   assert.ok(g.drain().some((e) => e.t === 'safe' && e.why === 'shield'));
+});
+
+test('女巫拿到警長卡時，照樣叫警長但不能保護人', () => {
+  const g = new Game({ players: seats(4), mode: 'kid', seed: 8 });
+  g.players.forEach((p, i) => { p.tryals = ['town', i === 0 ? 'constable' : 'town', i === 0 ? 'witch' : 'town'].map((type, id) => ({ id, type, up: false })); p.wasWitch = i === 0; });
+  g.startNight();
+  assert.ok(g.act(0, { do: 'pick', to: 2 }));
+  assert.equal(g.step.part, 'constable');
+  assert.deepEqual(g.view(0).step.waiting, []);
+  assert.ok(g.act(0, { do: 'pick', to: 2 }));
+  assert.equal(g.players[2].alive, false);
 });
 
 test('牌數設定與桌遊一致', () => {
@@ -107,4 +122,56 @@ test('情侶同進退，女僕不受影響', () => {
   };
   assert.equal(make('priest'), false);
   assert.equal(make('maid'), true);
+});
+
+test('絕招：每種模式、人數都能玩到結束', () => {
+  for (const mode of ['kid', 'classic']) for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) for (let seed = 1; seed <= 25; seed++) run(n, mode, true, seed * 31 + n, true);
+});
+
+// 每位角色的絕招各自的效果
+function ready(folk, mode = 'classic', ults = true) {
+  const g = new Game({ players: [folk, ...['girl', 'judge', 'child', 'maid', 'farmer'].filter((f) => f !== folk).slice(0, 4)].map((f) => ({ name: f, folk: f })), mode, seed: 5, ults });
+  g.turn = 0;
+  g.setStep({ type: 'turn', seat: 0, played: 0 });
+  g.drain();
+  return g;
+}
+const cast = (g, to) => g.act(0, { do: 'ult', to });
+
+test('絕招：關掉時不能用，打開時每局一次，而且不佔用出牌', () => {
+  assert.equal(cast(ready('landlord', 'classic', false)), false);
+  const g = ready('landlord');
+  assert.ok(cast(g));
+  assert.equal(g.players[0].hand.length, 6);
+  assert.deepEqual([g.step.type, g.step.seat, g.step.played], ['turn', 0, 0]);
+  assert.equal(cast(g), false, '只能用一次');
+  assert.equal(ready('minister').act(1, { do: 'ult', to: 0 }), false, '不是你的回合');
+  assert.equal(cast(ready('minister'), 0), false, '不能叫自己休息');
+});
+test('絕招：南瓜類', () => {
+  let g = ready('girl'); g.players[2].red = 6; assert.ok(cast(g, 2)); assert.equal(g.players[2].red, 2);
+  g = ready('doctor'); g.players[0].red = 6; g.players[0].naps = 1; assert.ok(cast(g, 0)); assert.deepEqual([g.players[0].red, g.players[0].naps], [0, 0]);
+  g = ready('housewife'); g.players.forEach((p) => { p.red = 3; }); assert.ok(cast(g)); assert.ok(g.players.every((p) => p.red === 1));
+  g = ready('judge'); g.players[1].red = 4; assert.ok(cast(g, 1)); assert.deepEqual([g.step.type, g.step.target], ['reveal', 1]);
+  g.players[1].tryals.forEach((t) => { t.type = 'town'; }); g.players[2].tryals[0].type = 'witch';
+  assert.ok(g.act(0, { do: 'flip', idx: 0 })); assert.deepEqual([g.step.type, g.step.seat, g.step.played], ['turn', 0, 0], '審判完還可以繼續這回合');
+  g = ready('strong'); assert.equal(cast(g, 1), false, '沒有南瓜不能丟'); g.players[0].red = 5; assert.ok(cast(g, 1)); assert.deepEqual([g.players[0].red, g.players[1].red], [2, 3]);
+  g = ready('judge'); g.players[1].blue.push(g.card('piety')); assert.equal(cast(g, 1), false, '信徒不會被指控');
+});
+test('絕招：卡片類', () => {
+  let g = ready('tailor'); const mine = g.players[0].hand; assert.ok(cast(g, 1)); assert.equal(g.players[1].hand, mine);
+  g = ready('beggar'); assert.ok(cast(g, 1)); assert.deepEqual([g.players[0].hand.length, g.players[1].hand.length], [5, 1]);
+  g = ready('officer'); assert.ok(cast(g, 1)); assert.equal(g.players[1].hand.length, 1);
+  g = ready('maid'); assert.ok(cast(g, 1)); assert.deepEqual([g.players[0].hand.length, g.players[1].hand.length], [5, 4]);
+  g = ready('farmer'); assert.ok(cast(g)); assert.deepEqual(g.players.map((p) => p.hand.length), [5, 4, 4, 4, 4]);
+  assert.ok(g.players.every((p) => p.hand.every((c) => c.type !== 'night' && c.type !== 'conspiracy')));
+});
+test('絕招：保護、休息、偷看、躲起來', () => {
+  let g = ready('minister'); assert.ok(cast(g, 1)); assert.equal(g.players[1].naps, 1);
+  g = ready('teller'); assert.ok(cast(g, 1)); assert.equal(g.view(0).saw.seat, 1); assert.equal(g.view(1).saw, null, '別人看不到');
+  assert.ok(!JSON.stringify(g.drain()).includes('type'), '事件裡沒有洩漏身分');
+  g = ready('child'); assert.ok(cast(g)); assert.ok(!g.targets(1, 'accuse').includes(0)); g.startTurn(0); assert.ok(g.targets(1, 'accuse').includes(0));
+  g = ready('priest'); assert.ok(cast(g, 0));
+  g.players.forEach((p, i) => { p.tryals.forEach((t, k) => { t.type = i === 1 && !k ? 'witch' : 'town'; }); p.wasWitch = i === 1; });
+  g.victim = 0; g.finishNight({}); assert.ok(g.players[0].alive); assert.equal(g.players[0].bless, false);
 });

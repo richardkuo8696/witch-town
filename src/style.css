@@ -211,6 +211,36 @@ i.i img { width: 100%; height: 100%; display: block; }
 
 .stack { display: contents; }
 /* ── 平板 ── */
+/* 夜晚：眼皮、作夢小遊戲 */
+.dream { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.dream.shut { pointer-events: auto; touch-action: none; }
+.lid { position: absolute; left: -25%; right: -25%; height: 62%; background: #1d1846; border: 6px solid var(--ink); transition: transform .75s cubic-bezier(.6, 0, .2, 1); }
+.lid.t { top: 0; border-radius: 0 0 50% 50% / 0 0 22% 22%; transform: translateY(-104%); background: linear-gradient(#120f33, #2b2466); }
+.lid.b { bottom: 0; border-radius: 50% 50% 0 0 / 14% 14% 0 0; transform: translateY(104%); background: linear-gradient(#2b2466, #1a1540); }
+.shut .lid { transform: none; }
+.dmoon, .dplay { opacity: 0; transition: opacity .4s; } .shut .dplay { opacity: 1; transition-delay: .5s; }
+.dream[data-game='stars'].shut .dmoon, .dream[data-game='sheep'].shut .dmoon { opacity: 1; transition-delay: .5s; }
+.dmoon { --g: 0; position: absolute; left: 50%; top: 17%; width: clamp(84px, 17vh, 150px); aspect-ratio: 1; translate: -50% 0; scale: calc(1 + var(--g) * .25); transition: opacity .4s, scale .3s; }
+.dmoon::before { content: ''; position: absolute; inset: -70%; border-radius: 50%; background: radial-gradient(circle, rgba(255, 226, 122, .65), transparent 65%); opacity: calc(.25 + var(--g) * .75); z-index: -1; }
+.dplay { position: absolute; inset: 0; }
+.dstar { position: absolute; width: 66px; height: 66px; margin: -4px; cursor: pointer; pointer-events: auto; animation: starIn .4s both, bobble 2.4s calc(.4s + var(--d)) ease-in-out infinite alternate; }
+.dstar::before, .dsheep::before { content: ''; position: absolute; inset: -14px; }
+.dstar.got { animation: none; pointer-events: none; transition: transform .5s cubic-bezier(.5, -.4, .8, .6), opacity .5s; transform: translate(var(--x), var(--y)) scale(.3) rotate(220deg); opacity: .5; }
+@keyframes starIn { from { transform: scale(0) rotate(-120deg) } }
+@keyframes bobble { to { transform: translateY(-14px) rotate(12deg) } }
+.fence { position: absolute; left: 50%; top: 46%; width: 62px; margin-left: -31px; }
+.dsheep { position: absolute; left: 0; top: calc(46% + 6px); width: 104px; cursor: pointer; pointer-events: auto; animation: walk 5.2s linear both; }
+.dsheep .body { animation: waddle .32s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+.dsheep.hop .body { animation: hopover .76s cubic-bezier(.3, .6, .6, 1); }
+@keyframes walk { from { transform: translateX(-120px) } to { transform: translateX(calc(100vw + 20px)) } }
+@keyframes waddle { from { transform: rotate(-3deg) } to { transform: rotate(3deg) translateY(-3px) } }
+@keyframes hopover { 45% { transform: translateY(-105px) rotate(-10deg) scale(1.08) } }
+.low.asleep .hand, .low.asleep .ident { opacity: 0; pointer-events: none; } .low.asleep .hand * { pointer-events: none; }
+.call { position: absolute; left: 0; right: 0; top: 50%; translate: 0 -50%; display: grid; justify-items: center; gap: 10px; animation: chant both ease-out; }
+.call .i { width: clamp(90px, 20vh, 170px); height: clamp(90px, 20vh, 170px); }
+.call b { font-weight: 400; font-size: clamp(38px, 9vw, 84px); color: #ffe9a8; -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; letter-spacing: .08em; }
+@keyframes chant { from { opacity: 0; transform: translateY(26px) scale(.92) } 18%, 80% { opacity: 1; transform: none } to { opacity: 0; transform: translateY(-14px) } }
+
 @media (min-width: 700px) and (min-height: 600px) {
   :root { --cw: 98px; --btn: 64px; --name: 18px; --vid: 104px; }
   .title { padding-top: calc(60px + var(--st)); }
@@ -269,3 +299,28 @@ i.i img { width: 100%; height: 100%; display: block; }
 @media (max-width: 380px) { :root { --cw: 64px; } .phase { font-size: 16px; padding-right: 10px; } .rnd { width: 44px; height: 44px; } .top .grp { gap: 6px; } }
 @media (prefers-reduced-motion: reduce) { .lines, .band::before, .btn.pulse, .finger { animation: none; } }
 .btn-pulse { animation: pulse 1.1s ease-in-out infinite; }
+
+/* ── 絕招 ── */
+.cut { position: absolute; inset: 0; overflow: hidden; animation: cutout 1.25s both; }
+.cutbg { position: absolute; left: -10%; right: -10%; top: 50%; height: min(64vh, 520px); translate: 0 -50%; clip-path: polygon(0 18%, 100% 0, 100% 82%, 0 100%); background: linear-gradient(100deg, var(--ink) 0 1.500%, var(--b) 1.500%, color-mix(in srgb, var(--b), #fff 45%) 60%, var(--b)); animation: cutbg .28s cubic-bezier(.1, 1, .2, 1) both; }
+.cutbg::after { content: ''; position: absolute; inset: 0; width: 200%; background: repeating-linear-gradient(96deg, transparent 0 50px, rgba(255, 255, 255, .28) 50px 56px, transparent 56px 130px); animation: rush .5s linear infinite; }
+.cut img { position: absolute; left: 4%; bottom: calc(50% - min(32vh, 260px) + 8px); height: min(70vh, 570px, 88vw); clip-path: inset(-20% -20% 2% -20%); filter: drop-shadow(8px 8px 0 var(--ink)); animation: cutimg 1.25s cubic-bezier(.1, 1, .2, 1) both; }
+.cutname { position: absolute; right: 5%; top: 56%; display: grid; grid-template-columns: auto auto; align-items: center; justify-items: start; gap: 0 12px; rotate: -5deg; color: #fff; -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; animation: cutname 1.25s cubic-bezier(.1, 1, .2, 1) both; }
+.cutname .i { grid-row: 1 / 3; width: clamp(64px, 11vw, 120px); height: clamp(64px, 11vw, 120px); }
+.cutname small { font-size: clamp(22px, 3.4vw, 40px); } .cutname b { font-weight: 400; font-size: clamp(42px, 8.500vw, 104px); line-height: 1.05; white-space: nowrap; color: #fff3b8; }
+@media (orientation: portrait) { .cut img { left: 50%; translate: -50% 0; bottom: 36%; } .cutname { right: auto; left: 50%; translate: -50% 0; top: 62%; } }
+@keyframes cutbg { from { transform: scaleY(0); } }
+@keyframes cutimg { from { transform: translateX(-70vw); } 25% { transform: none; } to { transform: translateX(2vw) scale(1.04); } }
+@keyframes cutname { from { transform: translateX(80vw); } 30% { transform: none; } to { transform: translateX(-1vw); } }
+@keyframes cutout { 88% { opacity: 1; } to { opacity: 0; } }
+.rnd.ultb { position: relative; background: var(--b, var(--moon)); overflow: visible; animation: ultb 1.4s ease-in-out infinite; }
+.rnd.ultb .tag { position: absolute; right: -8px; top: -10px; width: 30px; height: 30px; }
+@keyframes ultb { 50% { transform: scale(1.09); } }
+.modes + .switch { width: 100%; margin-top: 12px; } .switch small { display: block; font-size: 15px; } .switch:disabled { opacity: .85; }
+.perk b { font-weight: 400; color: #b0402c; }
+@media (prefers-reduced-motion: reduce) { .cutbg::after, .rnd.ultb { animation: none; } }
+@media (orientation: landscape) and (max-height: 520px) {
+  .lobby .modes button { display: grid; grid-template-columns: auto 1fr; justify-items: start; gap: 0 8px; padding: 3px 10px; } .lobby .modes small, .lobby .modes + .switch small { display: none; } .lobby .modes .i { width: 30px; height: 30px; }
+  .lobby .modes + .switch { margin-top: 8px; padding: 1px 12px; } .lobby .modes + .switch .i { width: 30px; height: 30px; } .lobby .perk { font-size: 15px; }
+}
+body:has(.call) .sayb { opacity: 0; } /* 旁白大字出現時，小泡泡先讓開 */

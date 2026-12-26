@@ -45,3 +45,19 @@ export async function iris(mid) {
   await wait(560);
   off();
 }
+// 夜晚叫人睜眼、閉眼：柔和地浮出來，不用斜切橫幅
+export async function call(ico, text, ms = 1700) {
+  const c = h('div.call', { style: `animation-duration:${ms}ms` }, icon(ico), h('b', text));
+  const off = show(c);
+  await wait(ms);
+  off();
+}
+// 絕招特寫：角色從側面衝進來，招式名字打在畫面上
+export async function ultCut({ img, name, who, ico, color }) {
+  const c = h('div.cut', { style: `--b:${color}` }, h('div.cutbg'), h('img', { src: img, alt: '' }), h('div.cutname', icon(ico), h('small', who), h('b', name)));
+  const off = show(c);
+  sfx.slash();
+  setTimeout(() => sfx.star(), 260);
+  await wait(1250);
+  off();
+}

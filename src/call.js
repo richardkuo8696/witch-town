@@ -8,32 +8,38 @@ export class Call {
     this.peers = [];
     this.out = new Map();
     this.in = new Map();
+    this.early = new Map(); // 名單還沒更新就先打來的人
     this.stream = null;
     this.mic = false;
     this.cam = false;
   }
   attach(peer) {
     if (this.peer === peer) return;
+    const old = this.peer?.id;
+    for (const id of this.in.keys()) this.onStream(id, null);
     this.dropAll();
+    if (old) this.onStream(old, null);
     this.peer = peer;
-    peer.on('call', (c) => {
-      // 只接受同一個房間的人
-      if (!this.peers.includes(c.peer)) return c.close();
-      c.answer();
-      const old = this.in.get(c.peer);
-      this.in.set(c.peer, c);
-      old?.close();
-      c.on('stream', (s) => this.in.get(c.peer) === c && this.onStream(c.peer, s));
-      const end = () => { if (this.in.get(c.peer) === c) { this.in.delete(c.peer); this.onStream(c.peer, null); } };
-      c.on('close', end);
-      c.on('error', end);
-    });
+    // 只接受同一個房間的人；名單可能晚一點點才到，先記著
+    peer.on('call', (c) => (this.peers.includes(c.peer) ? this.answer(c) : this.early.set(c.peer, c)));
+    this.onState();
+  }
+  answer(c) {
+    c.answer();
+    const old = this.in.get(c.peer);
+    this.in.set(c.peer, c);
+    old?.close();
+    c.on('stream', (s) => this.in.get(c.peer) === c && this.onStream(c.peer, s));
+    const end = () => { if (this.in.get(c.peer) === c) { this.in.delete(c.peer); this.onStream(c.peer, null); } };
+    c.on('close', end);
+    c.on('error', end);
   }
   setPeers(ids) {
     const me = this.peer?.id;
     this.peers = ids.filter((id) => id && id !== me);
     for (const [id, c] of this.out) if (!this.peers.includes(id)) { c.close(); this.out.delete(id); }
     for (const [id, c] of this.in) if (!this.peers.includes(id)) { c.close(); this.in.delete(id); this.onStream(id, null); }
+    for (const id of this.peers) if (this.early.has(id)) { this.answer(this.early.get(id)); this.early.delete(id); }
     this.dial();
   }
   dial() {
@@ -81,6 +87,7 @@ export class Call {
   }
   dropAll() {
     for (const m of [this.out, this.in]) { for (const c of m.values()) c.close(); m.clear(); }
+    this.early.clear();
   }
   stop() {
     this.dropAll();

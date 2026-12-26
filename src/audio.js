@@ -31,7 +31,10 @@ export function wake() {
   if (ctx?.state === 'suspended') ctx.resume();
   if (!timer) schedule();
 }
-export function applySound() { if (master) master.gain.setTargetAtTime(store.sound ? 0.8 : 0, ctx.currentTime, 0.05); if (!store.voice) speechSynthesis?.cancel(); }
+export function applySound() {
+  if (music) music.gain.setTargetAtTime(level(), ctx.currentTime, 0.08);
+  if (master) master.gain.setTargetAtTime(store.sound ? 0.8 : 0, ctx.currentTime, 0.05); if (!store.voice) window.speechSynthesis?.cancel();
+}
 
 function tone(f, { t = 0, d = 0.3, type = 'sine', v = 0.3, to = null, out = master, a = 0.005 } = {}) {
   if (!ctx) return;
@@ -147,7 +150,7 @@ function tick(t, v, f) {
 }
 function schedule() {
   timer = setTimeout(schedule, 250);
-  if (!ctx || ctx.state !== 'running' || !store.sound) { nextAt = 0; return; }
+  if (!ctx || ctx.state !== 'running' || !store.sound || !store.music) { nextAt = 0; return; }
   const now = ctx.currentTime;
   if (nextAt < now) nextAt = now + 0.08;
   while (nextAt < now + 0.7) {
@@ -156,7 +159,7 @@ function schedule() {
     nextAt += (60 / song.bpm) * song.beats;
   }
 }
-const level = () => SONG[mood].vol;
+const level = () => (store.music ? SONG[mood].vol : 0);
 export function setMood(m) {
   if (m === mood) return;
   mood = m;

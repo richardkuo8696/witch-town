@@ -7,7 +7,7 @@ import { store } from './store.js';
 import { sfx, say, wake, applySound, setMood } from './audio.js';
 import { Stage, wait } from './scene/stage.js';
 import { band, reveal, iris } from './cine.js';
-import { LocalSession, HostSession, GuestSession, newCode, validCode, savedRoom } from './net.js';
+import { LocalSession, HostSession, GuestSession, newCode, validCode, savedRoom, claimTab } from './net.js';
 import { Call } from './call.js';
 import { EMOTES } from './room.js';
 
@@ -28,7 +28,7 @@ function clearUI() { ui.replaceChildren(); modal = null; hideFinger(); }
 
 // 點到任何按鈕都有聲音，也順便啟動音效（手機需要先碰一下螢幕）
 addEventListener('pointerdown', (e) => { wake(); if (e.target.closest?.('button')) sfx.tap(); }, { passive: true });
-addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('contextmenu', (e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // ───────── 視訊 ─────────
@@ -82,10 +82,18 @@ function placeVideos() {
 }
 
 // ───────── 首頁 ─────────
-function soundButtons() {
-  const s = iconBtn('sound', '聲音', () => { store.sound = !store.sound; applySound(); s.classList.toggle('off', !store.sound); }, store.sound ? '' : 'off');
-  const v = iconBtn('voice', '朗讀', () => { store.voice = !store.voice; applySound(); v.classList.toggle('off', !store.voice); if (store.voice) say('我會唸給你聽'); }, store.voice ? '' : 'off');
-  return [s, v];
+const soundBtn = () => iconBtn('sound', '聲音設定', showSound, store.sound || store.music || store.voice ? '' : 'off');
+const SOUNDS = [['music', '背景音樂'], ['sound', '音效'], ['voice', '朗讀']];
+// 音樂、音效、朗讀分開開關
+function showSound() {
+  const rows = SOUNDS.map(([k, name]) => {
+    const b = h('button.switch', { role: 'switch', onclick: () => { store[k] = !store[k]; paint(); applySound(); if (k === 'voice' && store.voice) say('我會唸給你聽'); } }, icon(k), h('span', name), h('u'));
+    const paint = () => { b.classList.toggle('on', store[k]); b.setAttribute('aria-checked', store[k]); document.querySelectorAll("[aria-label='聲音設定']").forEach((x) => x.classList.toggle('off', !store.sound && !store.music && !store.voice)); };
+    paint();
+    return b;
+  });
+  openModal([h('h2', '聲音'), ...rows, screen === 'game' && btn('help', '怎麼玩', () => showHelp(view.mode), 'white')]);
+  keepModal();
 }
 function showTitle() {
   screen = 'title';
@@ -101,14 +109,18 @@ function showTitle() {
       old && btn('next', '繼續玩', () => { wake(); host(old); }, 'big mint pulse'),
       btn('play', '自己玩', playAlone, `big orange ${old ? '' : 'pulse'}`),
       btn('friends', '和朋友玩', showOnline, 'big'))),
-  h('div.corner', ...soundButtons(), iconBtn('help', '怎麼玩', () => showHelp())));
+  h('div.corner', soundBtn(), iconBtn('help', '怎麼玩', () => showHelp())));
 }
 function closeModal() { modal?.remove(); modal = null; }
+// 遊戲往前走時只收掉遊戲自己開的視窗；玩家自己打開的（說明、離開、看別人）不要突然不見
+const closeStep = () => { if (!modal?.dataset.keep) closeModal(); };
+const keepModal = () => { modal.dataset.keep = '1'; };
 function openModal(panel, { closable = true, light = false } = {}) {
   closeModal();
   const p = h('div.panel', ...panel);
   if (closable) p.prepend(iconBtn('no', '關閉', () => { sfx.back(); closeModal(); }, 'x rose'));
   modal = h('div.veil', p);
+  if (closable) modal.onclick = (e) => { if (e.target === e.currentTarget) { sfx.back(); closeModal(); } }; // 點旁邊也能關
   if (light) modal.classList.add('light');
   ui.append(modal);
   return modal;
@@ -119,12 +131,40 @@ function playAlone() {
 }
 function showOnline() {
   say('要開新房間，還是輸入朋友的號碼？');
-  const input = h('input.code', { inputmode: 'numeric', maxlength: 6, placeholder: '000000', autocomplete: 'off', 'aria-label': '房間號碼' });
-  const go = btn('door', '進去', () => join(input.value), 'mint', { disabled: true });
-  input.oninput = () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); go.disabled = !validCode(input.value); };
-  input.onkeydown = (e) => e.key === 'Enter' && validCode(input.value) && join(input.value);
-  openModal([h('h2', '和朋友玩'), btn('home', '開新房間', () => host(), 'big orange'), h('p', '或是輸入朋友的房間號碼'), input, go]);
+  // 不用文字輸入框：中文輸入法（注音）會把數字鍵變成注音符號，手機鍵盤也會擋住畫面
+  let code = '';
+  const boxes = Array.from({ length: 6 }, () => h('b'));
+  const go = btn('door', '進去', () => join(code), 'big mint', { disabled: true });
+  const put = (next) => {
+    code = next.replace(/\D/g, '').slice(0, 6);
+    boxes.forEach((el, i) => { el.textContent = code[i] || ''; el.classList.toggle('now', i === code.length); });
+    go.disabled = !validCode(code);
+    go.classList.toggle('pulse', validCode(code));
+  };
+  const key = (label, fn, name = label) => h('button.key', { onclick: fn, 'aria-label': name }, label);
+  const digit = (d) => key(d, () => { put(code + d); say(d); });
+  const pad = h('div.keys', [...'123456789'].map(digit), key('⟲', () => put(''), '全部清除'), digit('0'), key('⌫', () => put(code.slice(0, -1)), '刪除'));
+  put('');
+  openModal([btn('home', '開新房間', () => host(), 'big orange'), h('p', '或是輸入朋友的房間號碼'), h('div.boxes', { 'aria-label': '房間號碼' }, boxes), pad, go]);
+  modal.classList.add('code');
+  modal.keypad = { type: (d) => put(code + d), back: () => put(code.slice(0, -1)), enter: () => validCode(code) && join(code) };
 }
+// 實體鍵盤：看按鍵位置而不是文字，輸入法開著也能打數字
+addEventListener('keydown', (e) => {
+  const k = modal?.keypad;
+  if (!k || e.ctrlKey || e.metaKey || e.altKey) return;
+  const d = /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1];
+  if (d) k.type(d);
+  else if (e.code === 'Backspace') k.back();
+  else if (e.code === 'Enter' || e.code === 'NumpadEnter') k.enter();
+  else return;
+  e.preventDefault();
+});
+addEventListener('paste', (e) => {
+  const text = e.clipboardData?.getData('text') || '';
+  const found = /(?:#|^|\D)(\d{6})(?!\d)/.exec(text)?.[1];
+  if (modal?.keypad && found) for (const d of found) modal.keypad.type(d);
+});
 function startSession(make) {
   session?.close();
   queue = []; view = shown = lobby = null; stepShown = 0;
@@ -163,7 +203,7 @@ function onMessage(m) {
   if (m.k === 'lobby') {
     lobby = m;
     if (online()) { netMeta.peers = m.members.map((x) => x.peer); call.setPeers(netMeta.peers); }
-    if (!m.playing) { queue = []; view = shown = null; showLobby(); }
+    if (!m.playing) { queue = []; view = shown = null; deadline = 0; showLobby(); }
   } else if (m.k === 'game') {
     queue.push({ ...m, at: performance.now() });
     netMeta = { peers: m.peers, off: m.off };
@@ -180,8 +220,9 @@ async function pump() {
       if (screen !== 'game') { showGame(m.view); }
       // 落後太多（例如切回畫面時）就直接跳到最新狀態
       const skip = queue.length > 3 || document.hidden;
-      if (!skip) for (const e of m.events) { await animate(e, m.view); if (session !== mine || screen !== 'game') break; }
+      if (!skip) for (const e of m.events) { try { await animate(e, m.view); } catch (err) { console.error(err); } if (session !== mine || screen !== 'game') break; }
       if (session !== mine || screen !== 'game') continue;
+      if (m.resync) stepShown = 0; // 重新連上或動作沒送到：把該選的視窗再打開
       view = m.view;
       shown = structuredClone(view);
       deadline = m.left ? performance.now() + m.left - (performance.now() - m.at) : 0;
@@ -191,59 +232,92 @@ async function pump() {
 }
 
 // ───────── 大廳 ─────────
-let lobbyEls = null;
+// 大廳只建一次，之後只更新有變的地方：按到一半的按鈕、打到一半的名字都不會被打斷
+let L$ = null;
+function makeRoles(el, done) {
+  el.append(...FOLK.map((f) => h('button', { 'data-folk': f.id, onclick: () => { store.folk = f.id; session.profile({ folk: f.id }); say(f.name); done?.(); } }, h('div.pic', h('img', { src: face(f.id), alt: '' })), f.name)));
+  return el;
+}
+function paintRoles(el) {
+  const mine = lobby.members[lobby.you].folk;
+  for (const b of el.children) {
+    const id = b.dataset.folk;
+    const taken = id !== mine && lobby.members.some((m) => m.folk === id);
+    b.classList.toggle('sel', id === mine);
+    b.classList.toggle('taken', taken);
+    b.disabled = taken;
+  }
+}
+const perkText = () => { const f = folkOf(lobby.members[lobby.you].folk); return lobby.mode === 'classic' ? f.perk : `你是${f.name}`; };
+function showRoles() {
+  say('你想當誰？');
+  // 簡單版點了就好；完整版留在視窗裡，可以先看能力
+  const grid = makeRoles(h('div.rolegrid'), () => lobby.mode === 'kid' && closeModal());
+  const perk = h('p.perk');
+  openModal([h('h2', '選角色'), grid, perk, btn('ok', '好了', closeModal, 'mint')]);
+  modal.refresh = () => { paintRoles(grid); perk.textContent = perkText(); };
+  modal.refresh();
+}
+function nameInput() {
+  let timer = 0, fresh = false;
+  const save = () => { clearTimeout(timer); store.name = el.value.trim(); session?.profile({ name: store.name }); };
+  const el = h('input', {
+    maxlength: 8, placeholder: '你的名字', 'aria-label': '你的名字', autocomplete: 'off', enterkeyhint: 'done',
+    oninput: (e) => { clearTimeout(timer); if (!e.isComposing) timer = setTimeout(save, 350); },
+    onchange: save,
+    onfocus: () => { fresh = true; },
+    onclick: () => { if (fresh) el.select(); fresh = false; }, // 點一下就選取全部，直接打新名字
+    onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) el.blur(); },
+  });
+  el.value = store.name;
+  el.addEventListener('compositionend', () => { timer = setTimeout(save, 350); });
+  return el;
+}
+function buildLobby() {
+  const isHost = !!session.host;
+  clearUI();
+  screen = 'lobby';
+  setMood('title');
+  stage.clear();
+  say(isHost ? '選一個角色，再按開始。' : '選一個角色，等房主開始。');
+  if (lobby.code) history.replaceState(null, '', `${location.pathname}${location.search}#${lobby.code}`);
+  const link = `${location.origin}${location.pathname}#${lobby.code}`;
+  const E = (L$ = {
+    seats: h('div.seats'), seatKey: '', size: h('span'), perk: h('div.perk'), face: h('img', { alt: '' }),
+    roles: makeRoles(h('div.roles')),
+    modes: h('div.modes', Object.entries(MODES).map(([k, m]) => h('button', { 'data-mode': k, disabled: !isHost, onclick: () => { session.room.setMode(k); say(k === 'kid' ? '簡單版，點一張卡片，再點一個朋友。' : '完整版，有全部的卡片和角色能力。'); } }, icon(k === 'kid' ? 'smile' : 'night'), h('span', m.name), h('small', k === 'kid' ? '小朋友也會玩' : '全部卡片和能力')))),
+  });
+  const step = (sign, label, d) => { const b = iconBtn('ok', label, () => session.room.setFill(lobby.size + d)); b.textContent = sign; return b; };
+  const pick = h('button.rolebtn', { onclick: showRoles, 'aria-label': '選角色' }, h('div.pic', E.face), h('span', '選角色'));
+  const invite = lobby.code && h('div.sheet.invite', qr(link), h('div', h('span', '房間號碼'), h('b', lobby.code), btn('copy', '分享連結', () => share(link), 'mint')));
+  ui.append(h('div.lobby',
+    h('div.bar', iconBtn('home', '回首頁', goHome), h('div.row', ...callButtons(), soundBtn(), iconBtn('help', '怎麼玩', () => showHelp(lobby.mode)))),
+    h('div.mid',
+      h('div.stack.a', invite, h('div.sheet', E.seats, isHost && h('div.count', step('−', '少一位', -1), E.size, step('+', '多一位', 1)))),
+      h('div.stack.b', h('div.sheet.mine', h('div.me-row', pick, nameInput()), E.roles, E.perk), h('div.sheet', E.modes))),
+    h('div.foot', isHost ? btn('play', '開始', () => session.room.start(), 'big orange pulse') : btn(null, '等房主開始', null, 'white', { disabled: true }))));
+}
 function showLobby() {
-  const L = lobby;
-  const mine = L.members[L.you];
-  const isHost = !!session?.host;
-  if (screen !== 'lobby') {
-    clearUI();
-    screen = 'lobby';
-    setMood('title');
-    stage.clear();
-    lobbyEls = null;
-    say(isHost ? '選一個角色，再按開始。' : '選一個角色，等房主開始。');
-    if (L.code) history.replaceState(null, '', `${location.pathname}${location.search}#${L.code}`);
+  if (screen !== 'lobby') buildLobby();
+  const L = lobby, isHost = !!session.host;
+  const key = JSON.stringify([L.size, L.you, L.members.map((m) => [m.name, m.folk, m.on])]);
+  if (L$.seatKey !== key) {
+    L$.seatKey = key;
+    L$.seats.replaceChildren(...Array.from({ length: Math.max(L.size, L.members.length) }, (_, i) => {
+      const m = L.members[i];
+      if (!m) return h('div.seat.bot', h('div.pic', icon('bot')), h('span', '電腦'));
+      const s = h('div.seat', { 'data-seat': i }, h('div.pic', h('img', { src: face(m.folk), alt: folkOf(m.folk).name })), h('span', m.name), i === 0 && online() && Object.assign(icon('crown'), { className: 'tag' }), isHost && i > 0 && iconBtn('no', '請他離開', () => session.room.kick(i), 'out'));
+      if (i === L.you) s.classList.add('me');
+      if (!m.on) s.classList.add('away');
+      return s;
+    }));
   }
-  if (modal && !modal.dataset.keep) closeModal();
-  if (store.folk !== mine.folk) store.folk = mine.folk;
-  const keep = lobbyEls && { roles: lobbyEls.roles.scrollLeft, mid: lobbyEls.mid.scrollTop, name: document.activeElement === lobbyEls.name };
-  const name = lobbyEls?.name || h('input', { maxlength: 8, placeholder: '你的名字', value: store.name, 'aria-label': '你的名字', autocomplete: 'off', onchange: () => { store.name = name.value.trim(); session?.profile(profile()); }, onkeydown: (e) => e.key === 'Enter' && name.blur() });
-  const seats = [];
-  for (let i = 0; i < Math.max(L.size, L.members.length); i++) {
-    const m = L.members[i];
-    const s = m
-      ? h('div.seat', { 'data-seat': i }, h('div.pic', h('img', { src: face(m.folk), alt: folkOf(m.folk).name })), h('span', m.name), i === 0 && online() && Object.assign(icon('crown'), { className: 'tag' }), isHost && i > 0 && iconBtn('no', '請他離開', () => session.room.kick(i), 'out'))
-      : h('div.seat.bot', h('div.pic', icon('bot')), h('span', '電腦'));
-    if (i === L.you) s.classList.add('me');
-    if (m && !m.on) s.style.opacity = 0.5;
-    seats.push(s);
-  }
-  const roles = h('div.roles', FOLK.map((f) => {
-    const b = h('button', { onclick: () => { store.folk = f.id; session.profile(profile()); say(f.name); } }, h('div.pic', h('img', { src: face(f.id), alt: '' })), f.name);
-    if (f.id === mine.folk) b.classList.add('sel');
-    else if (L.members.some((m) => m.folk === f.id)) b.classList.add('taken');
-    return b;
-  }));
-  const link = `${location.origin}${location.pathname}#${L.code}`;
-  const invite = L.code && h('div.sheet.invite', qr(link), h('div', h('span', '房間號碼'), h('b', L.code), btn('copy', '分享連結', () => share(link), 'mint')));
-  const modes = h('div.modes', Object.entries(MODES).map(([k, m]) => {
-    const b = h('button', { disabled: !isHost, onclick: () => { session.room.setMode(k); say(k === 'kid' ? '簡單版，點一張卡片，再點一個朋友。' : '完整版，有全部的卡片和角色能力。'); } }, icon(k === 'kid' ? 'smile' : 'night'), m.name, h('small', k === 'kid' ? '小朋友也會玩' : '全部卡片和能力'));
-    if (L.mode === k) b.classList.add('sel');
-    return b;
-  }));
-  const count = isHost && h('div.count', iconBtn('no', '少一位', () => session.room.setFill(L.size - 1)), h('span', `${L.size} 人`), iconBtn('ok', '多一位', () => session.room.setFill(L.size + 1)));
-  if (count) { count.children[0].textContent = '−'; count.children[2].textContent = '+'; }
-  const mid = h('div.mid',
-    h('div.stack.a', invite, h('div.sheet', h('div.seats', seats), count)),
-    h('div.stack.b', h('div.sheet', h('div.me-row', name), roles, h('div.perk', L.mode === 'classic' ? folkOf(mine.folk).perk : `你是${folkOf(mine.folk).name}`)), h('div.sheet', modes)));
-  const foot = h('div.foot', isHost ? btn('play', '開始', () => session.room.start(), 'big orange pulse') : btn(null, '等房主開始', null, 'white', { disabled: true }));
-  const root = h('div.lobby', h('div.bar', iconBtn('home', '回首頁', goHome), h('div.row', ...callButtons(), ...soundButtons(), iconBtn('help', '怎麼玩', () => showHelp(L.mode)))), mid, foot);
-  ui.querySelector('.lobby')?.remove();
-  ui.prepend(root);
-  lobbyEls = { name, roles, mid };
-  if (keep) { roles.scrollLeft = keep.roles; mid.scrollTop = keep.mid; if (keep.name) name.focus(); }
-  else { const s = roles.querySelector('.sel'); if (s) roles.scrollLeft = s.getBoundingClientRect().left - roles.getBoundingClientRect().left - roles.clientWidth / 2 + 40; }
+  L$.face.src = face(L.members[L.you].folk);
+  L$.size.textContent = `${L.size} 人`;
+  L$.perk.textContent = perkText();
+  for (const b of L$.modes.children) b.classList.toggle('sel', b.dataset.mode === L.mode);
+  paintRoles(L$.roles);
+  modal?.refresh?.();
   placeVideos();
 }
 const qrCache = {};
@@ -280,7 +354,7 @@ function showGame(v) {
     ident: h('div.ident', (() => { const b = h('button', { 'aria-label': '我的身分卡', onclick: () => showMine() }); b.append(icon('back')); return b; })()),
   };
   G.low = h(v.mode === 'kid' ? 'div.low.kid' : 'div.low', G.say, G.hand, G.ident, G.act);
-  G.top = h(online() ? 'div.top.net' : 'div.top', h('div.grp', iconBtn('door', '離開', askLeave), iconBtn('help', '怎麼玩', () => showHelp(view.mode))), phase, h('div.grp', ...callButtons(), iconBtn('smile', '表情', toggleEmotes)));
+  G.top = h(online() ? 'div.top.net' : 'div.top', h('div.grp', iconBtn('door', '離開', askLeave), soundBtn(), iconBtn('help', '怎麼玩', () => showHelp(view.mode))), phase, h('div.grp', ...callButtons(), iconBtn('smile', '表情', toggleEmotes)));
   ui.append(h('div.hud', G.labs, G.top, G.low));
   measure();
   placeVideos();
@@ -345,6 +419,10 @@ function renderLabels() {
 }
 
 let pickable = [];
+// 送出動作；acted 記住是在哪個畫面送的，還沒回覆前不會再問一次
+let acted = null;
+const act = (a) => { acted = view; session.act(a); };
+const MUST = ['peek', 'reveal', 'conspiracy', 'confess'];
 const isMine = () => view.step.waiting.includes(view.me);
 const myTurn = () => view.step.type === 'turn' && view.step.seat === view.me;
 
@@ -365,7 +443,7 @@ function setPhase(ico, text, img) {
 function render() {
   const v = view, s = v.step, me = v.players[v.me];
   const fresh = stepShown !== s.no;
-  if (fresh) { sel = null; stepShown = s.no; closeModal(); hideFinger(); }
+  if (fresh) { sel = null; stepShown = s.no; if (modal?.dataset.keep === 'info' && isMine()) closeModal(); closeStep(); hideFinger(); }
   pickable = [];
   const night = ['night', 'confess', 'dawn'].includes(s.type);
   stage.world.target = night ? 1 : 0;
@@ -395,11 +473,11 @@ function render() {
     }
     case 'reveal':
       setPhase('gavel', '審判');
-      if (mine) { if (fresh) showPick(s.target, 'gavel', '翻開一張身分卡', (idx) => session.act({ do: 'flip', idx })); } else speak('gavel', `${v.players[s.by].name}要翻身分卡`, { voice: null });
+      if (mine) { if (fresh) showPick(s.target, 'gavel', '翻開一張身分卡', (idx) => act({ do: 'flip', idx })); } else speak('gavel', `${v.players[s.by].name}要翻身分卡`, { voice: null });
       break;
     case 'conspiracy':
       setPhase('conspiracy', '傳染');
-      if (mine) { if (fresh) showPick(s.from, 'conspiracy', '拿走一張身分卡', (idx) => session.act({ do: 'take', idx })); } else speak('conspiracy', '等大家選好', { voice: null });
+      if (mine) { if (fresh) showPick(s.from, 'conspiracy', '拿走一張身分卡', (idx) => act({ do: 'take', idx })); } else speak('conspiracy', '等大家選好', { voice: null });
       break;
     case 'night':
       setPhase('night', '夜晚');
@@ -428,7 +506,10 @@ function render() {
 const alive = (self = false) => view.players.map((p, i) => (p.alive && (self || i !== view.me) ? i : -1)).filter((i) => i >= 0);
 
 setInterval(() => {
-  if (screen !== 'game' || !deadline || !G) return;
+  if (screen !== 'game' || !view || !G) return;
+  // 一定要選的視窗如果被別的視窗蓋掉了，關掉以後要再出現，不然全部人都會卡住
+  if (!pumping && !modal && MUST.includes(view.step.type) && isMine() && acted !== view) { stepShown = 0; render(); }
+  if (!deadline) return;
   const left = Math.max(0, deadline - performance.now());
   G.phase.children[2].style.transform = `scaleX(${Math.min(1, left / 40e3)})`;
 }, 500);
@@ -448,18 +529,18 @@ function renderTurn(fresh) {
   if (kid) {
     if (usable) speak('finger', '點一張卡片', { voice: '輪到你了，點一張卡片。', hot: true });
     else speak('next', '這次休息一下', { voice: '沒有卡片可以用，按箭頭。', hot: true });
-    if (!usable) G.act.append(iconBtn('next', '好', () => session.act({ do: 'end' }), 'on btn-pulse'));
+    if (!usable) G.act.append(iconBtn('next', '好', () => act({ do: 'end' }), 'on btn-pulse'));
     return;
   }
   G.low.classList.add('wide-act');
   if (s.played) {
     speak('finger', '還可以出卡，或按結束', { voice: usable ? '還可以出卡，或按結束。' : '按結束。', hot: true });
-    G.act.append(btn('ok', '結束', () => session.act({ do: 'end' }), 'mint'));
+    G.act.append(btn('ok', '結束', () => act({ do: 'end' }), 'mint'));
   } else {
     speak('finger', '抽 2 張卡，或點卡片', { voice: '輪到你了，抽卡，或是點卡片。', hot: true });
     if (s.arrange) G.act.append(iconBtn('evidence', '偷看牌堆', () => showArrange()));
     if (s.recall) G.act.append(iconBtn('scapegoat', '拿用過的卡', () => showRecall()));
-    G.act.append(btn('cards', '抽卡', () => session.act({ do: 'draw' }), 'orange'));
+    G.act.append(btn('cards', '抽卡', () => act({ do: 'draw' }), 'orange'));
   }
 }
 
@@ -504,13 +585,13 @@ function cardEl(type, onclick, extra = '') {
 }
 
 function tapSeat(i) {
-  if (modal && !modal.classList.contains('light')) return;
+  if (modal) return;
   const s = view.step;
   if (!pickable.includes(i)) return showPlayer(i);
   sfx.select();
   if (s.type === 'night' || s.type === 'dawn') {
     pickable = []; stage.setPicks([]); hideFinger();
-    session.act({ do: 'pick', to: i });
+    act({ do: 'pick', to: i });
     return;
   }
   if (!sel) return;
@@ -519,7 +600,7 @@ function tapSeat(i) {
   if (sel.first !== undefined) a.to2 = i;
   if (sel.as) a.as = sel.as;
   sel = null; pickable = []; stage.setPicks([]); hideFinger();
-  session.act(a);
+  act(a);
 }
 
 // ───────── 小手指提示：不認字也知道要點哪裡 ─────────
@@ -530,6 +611,7 @@ function scheduleHint() {
   hintTimer = setTimeout(placeFinger, view.mode === 'kid' ? 2200 : 7000);
 }
 function placeFinger() {
+  if (modal?.dataset.keep) return;
   let x, y;
   const at = (el) => { const r = el.getBoundingClientRect(); x = r.left + r.width / 2; y = r.top + r.height * 0.55; };
   const inModal = modal?.querySelector('.pickrow button.card:not(.used), .btn');
@@ -573,7 +655,7 @@ function showPeek() {
     const role = view.iAmWitch ? 'witch' : my.some((t) => t.type === 'constable') ? 'constable' : 'town';
     title.textContent = `你是${TRYALS[role].name}`;
     hint.textContent = { witch: '晚上施魔法，不要被發現！', constable: '晚上可以保護一個朋友', town: '一起找出女巫！' }[role];
-    modal.firstChild.append(btn('ok', '記住了', () => { closeModal(); session.act({ do: 'ready' }); }, 'big mint'));
+    modal.firstChild.append(btn('ok', '記住了', () => { closeModal(); act({ do: 'ready' }); }, 'big mint'));
     setTimeout(() => finger || placeFinger(), 2500);
   }
   openModal([title, row, hint], { closable: false });
@@ -595,17 +677,17 @@ function showConfess() {
   const me = view.players[view.me];
   say('要自首嗎？翻開自己的一張身分卡，今天晚上就很安全。不要的話，按叉叉。');
   speak('shield', '要自首嗎？', { voice: null });
-  const pass = (idx) => () => { closeModal(); hideFinger(); session.act({ do: 'brave', idx }); };
+  const pass = (idx) => () => { closeModal(); hideFinger(); act({ do: 'brave', idx }); };
   openModal([h('h2', '要自首嗎？'), h('p', '翻開一張，今晚就不怕女巫'), h('div.pickrow', me.tryals.map((t, i) => tryalCard(t, pass(i), true))), h('div.row', view.step.skipFlip && btn('shield', '不翻牌自首', pass(-2), 'mint'), btn('no', '不要', pass(-1), 'rose'))], { closable: false });
 }
 function showArrange() {
   say('想先抽哪一張？');
-  openModal([h('h2', '想先抽哪一張？'), h('div.pickrow', view.step.arrange.map((c) => cardEl(c.type, () => { closeModal(); session.act({ do: 'top', id: c.id }); })))]);
+  openModal([h('h2', '想先抽哪一張？'), h('div.pickrow', view.step.arrange.map((c) => cardEl(c.type, () => { closeModal(); act({ do: 'top', id: c.id }); })))]);
 }
 function showRecall() {
   say('選兩張用過的卡。');
   const picked = new Set();
-  const go = btn('ok', '拿走', () => { closeModal(); session.act({ do: 'recall', ids: [...picked] }); }, 'mint', { disabled: true });
+  const go = btn('ok', '拿走', () => { closeModal(); act({ do: 'recall', ids: [...picked] }); }, 'mint', { disabled: true });
   const row = h('div.pickrow', view.step.recall.slice(-40).map((c) => { const el = cardEl(c.type, () => { if (picked.has(c.id)) picked.delete(c.id); else if (picked.size < 2) picked.add(c.id); el.classList.toggle('sel', picked.has(c.id)); go.disabled = !picked.size; }); return el; }));
   openModal([h('h2', '選兩張用過的卡'), row, go]);
 }
@@ -615,10 +697,12 @@ function showPlayer(i) {
   openModal([h('div.who', h('div.pic', h('img', { src: face(p.folk), alt: '' })), h('div', p.name === f.name ? p.name : `${p.name}（${f.name}）`)), view.perks && h('p', f.perk),
     h('div.pickrow', { style: '--cw:64px' }, p.tryals.map((t) => tryalCard(t, null, i === view.me ? false : true))),
     p.blue.length > 0 && h('div.gloss', [...new Set(p.blue)].map(glossRow))]);
+  modal.dataset.keep = 'info';
 }
 function askLeave() {
   say('要離開遊戲嗎？');
-  openModal([h('h2', '要離開遊戲嗎？'), h('div.row', btn('door', '離開', goHome, 'rose'), btn('play', '繼續玩', closeModal, 'mint')), h('div.row', ...soundButtons(), iconBtn('help', '怎麼玩', () => showHelp(view.mode)))]);
+  openModal([h('h2', '要離開遊戲嗎？'), h('div.row', btn('door', '離開', goHome, 'rose'), btn('play', '繼續玩', closeModal, 'mint'))]);
+  keepModal();
 }
 function toggleEmotes() {
   const old = ui.querySelector('.emo');
@@ -649,7 +733,7 @@ function showHelp(mode = null) {
   openModal([h('h2', '怎麼玩'), h('div.steps', steps.map(([ics, t]) => h('button', { onclick: () => say(t) }, h('div.pics', ics.map((i) => icon(i))), h('span', t)))),
     h('h2', '卡片'), h('div.gloss', list.map(glossRow)),
     mode !== 'kid' && h('h2', '角色'), mode !== 'kid' && h('div.gloss', FOLK.map((f) => h('button', { onclick: () => say(`${f.name}。${f.perk}。`) }, h('div.pic', h('img', { src: face(f.id), alt: '' })), h('span', f.name, h('small', f.perk)))))]);
-  modal.dataset.keep = '1';
+  keepModal();
   if (!mode) say(steps.map((s) => s[1]).join(''));
 }
 function showEnd() {
@@ -687,7 +771,7 @@ async function animate(e, next) {
       renderLabels();
       return wait(900);
     case 'turn':
-      closeModal(); hideFinger();
+      closeStep(); hideFinger();
       stage.world.target = 0;
       stage.folk.forEach((f) => { if (!f.ghost) f.mood = 'calm'; });
       shown.step = { type: 'turn', seat: e.seat, waiting: [] };
@@ -705,7 +789,7 @@ async function animate(e, next) {
     case 'play': {
       const d = CARDS[e.card];
       const a = P[e.from], b = P[e.to];
-      closeModal(); hideFinger();
+      closeStep(); hideFinger();
       stage.setPicks([]);
       const line = d.color === 'red' ? `${a.name}指控${b.name}` : `${a.name}用了${d.name}`;
       speak(e.card, line, { voice: line });
@@ -730,7 +814,7 @@ async function animate(e, next) {
       return wait(e.to2 === undefined ? 420 : 120);
     }
     case 'reveal': {
-      closeModal(); hideFinger();
+      closeStep(); hideFinger();
       const p = P[e.seat];
       stage.focus(e.seat);
       setPhase(e.cause === 'brave' ? 'shield' : 'gavel', e.cause === 'brave' ? '自首' : '審判');
@@ -780,7 +864,7 @@ async function animate(e, next) {
       stage.folk[e.seat].play('shake');
       return wait(1100);
     case 'nightfall':
-      closeModal(); hideFinger(); stage.setPicks([]); stage.spot(null);
+      closeStep(); hideFinger(); stage.setPicks([]); stage.spot(null);
       setPhase('night', '夜晚');
       setMood('night');
       sfx.night();
@@ -791,7 +875,7 @@ async function animate(e, next) {
       stage.unfocus();
       return;
     case 'sunrise':
-      closeModal(); hideFinger(); stage.setPicks([]);
+      closeStep(); hideFinger(); stage.setPicks([]);
       setPhase('constable', '天亮了');
       sfx.morning();
       say('天亮了。');
@@ -810,7 +894,7 @@ async function animate(e, next) {
       speak('shield', `${P[e.seat].name}平安沒事`, { voice: `女巫來了，可是${P[e.seat].name}平安沒事！` });
       return wait(1400);
     case 'conspiracy':
-      closeModal(); hideFinger();
+      closeStep(); hideFinger();
       setPhase('conspiracy', '傳染');
       sfx.wind();
       say('傳染！每個人拿走左邊朋友的一張身分卡。');
@@ -835,15 +919,17 @@ async function animate(e, next) {
 
 // ───────── 開始 ─────────
 const hash = location.hash.slice(1);
-showTitle();
-if (validCode(hash)) {
+function boot() {
+  showTitle();
+  if (!validCode(hash)) return;
   const old = savedRoom();
   if (old && JSON.parse(old).code === hash) host(old); // 房主重新整理
   else openModal([h('h2', '朋友邀請你來玩'), h('div', { style: 'width:120px' }, icon('friends')), btn('door', '進去', () => join(hash), 'big mint pulse')]);
 }
+claimTab().then(boot, boot);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) speechSynthesis?.cancel();
+  if (document.hidden) window.speechSynthesis?.cancel();
   else if (screen === 'game' && navigator.wakeLock) navigator.wakeLock.request('screen').then((l) => { lock = l; }).catch(() => {});
 });
-if (import.meta.env.DEV) Object.assign(window, { __stage: stage, __app: () => ({ view, session, screen, queue, pumping, call, media, myNet }) });
+if (import.meta.env.DEV) Object.assign(window, { __stage: stage, __app: () => ({ view, lobby, session, screen, queue, pumping, call, media, myNet }) });
 requestAnimationFrame(() => { const l = document.getElementById('load'); l.style.opacity = 0; setTimeout(() => l.remove(), 500); });

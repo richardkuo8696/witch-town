@@ -20,6 +20,21 @@ export function myToken() {
   return t;
 }
 
+// 「複製分頁」會連身分一起複製，兩個分頁會搶同一個座位；已經有人用就換新的身分
+export async function claimTab() {
+  if (!navigator.locks || performance.getEntriesByType('navigation')[0]?.type === 'reload') return hold();
+  if (await hold()) return;
+  sessionStorage.removeItem('wt-token');
+  sessionStorage.removeItem(SAVE);
+  await hold();
+}
+const hold = () => new Promise((res) => {
+  if (!navigator.locks) return res(true);
+  const wait = performance.getEntriesByType('navigation')[0]?.type === 'reload' ? {} : { ifAvailable: true };
+  navigator.locks.request(`wt-${myToken()}`, wait, (l) => { res(!!l); return l && new Promise(() => {}); });
+  setTimeout(() => res(true), 1500);
+});
+
 const SAVE = 'wt-room';
 const store = (json) => { try { json ? sessionStorage.setItem(SAVE, json) : sessionStorage.removeItem(SAVE); } catch { /* 空間不足就不存 */ } };
 export function savedRoom() {
@@ -41,6 +56,12 @@ export class LocalSession {
   close() { this.room.stopTimers(); }
 }
 
+// 和配對伺服器斷線時自動接回去，不影響已經連上的人
+function keepAlive(peer, closed) {
+  peer.on('open', () => { peer.wasOpen = true; });
+  peer.on('disconnected', () => setTimeout(() => { if (!closed() && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000));
+}
+
 // ── 房主 ──
 export class HostSession {
   constructor({ code, profile, onMsg, onStatus, onPeer, resume = null }) {
@@ -50,6 +71,7 @@ export class HostSession {
     this.room = resume ? Room.restore(resume, store) : new Room({ code, save: store });
     this.code = this.room.code;
     this.profileData = profile;
+    this.resumed = !!resume;
     this.onMsg = onMsg;
     this.onPeer = onPeer;
     this.tries = 0;
@@ -70,14 +92,15 @@ export class HostSession {
       this.onStatus('open');
     });
     peer.on('connection', (c) => this.accept(c));
-    peer.on('disconnected', () => { if (!this.closed && !peer.destroyed) setTimeout(() => !this.closed && !peer.destroyed && peer.disconnected && peer.reconnect(), 1500); });
+    keepAlive(peer, () => this.closed);
     peer.on('error', (e) => {
       if (this.closed || !['unavailable-id', 'network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) return;
-      if (peer.open) return;
+      // 配對伺服器斷線時，已經連上的朋友還是直接相連，不可以砍掉重來
+      if (peer.open || (peer.wasOpen && !peer.destroyed)) return;
       peer.destroy();
       if (++this.tries > 8) return this.onStatus('failed');
       // 剛重新整理時，舊的代碼可能還沒釋放，稍等再試
-      if (e.type === 'unavailable-id' && !this.room.game && !this.me) { this.code = this.room.code = newCode(); }
+      if (e.type === 'unavailable-id' && !this.resumed && !this.me) { this.code = this.room.code = newCode(); }
       setTimeout(() => !this.closed && this.open(), 800 * this.tries);
     });
   }
@@ -90,7 +113,8 @@ export class HostSession {
       if (Date.now() - since > 5000) { since = Date.now(); count = 0; }
       if (++count > 80) return conn.close(); // 防止有人狂送訊息
       if (d.k === 'hi' && !m) {
-        m = this.room.join({ token: d.token, name: d.name, folk: d.folk, peer: conn.peer, send: (x) => conn.open && conn.send(x) });
+        const token = d.token === this.me?.token ? `${d.token}-2` : d.token;
+        m = this.room.join({ token, name: d.name, folk: d.folk, peer: conn.peer, send: (x) => conn.open && conn.send(x) });
         if (!m) setTimeout(() => conn.close(), 500);
         else { m.conn?.close(); m.conn = conn; m.seen = Date.now(); }
         return;
@@ -115,7 +139,7 @@ export class HostSession {
   }
   act(a) { this.room.act(this.me, a); }
   emote(e) { this.room.emote(this.me, e); }
-  profile(p) { this.profileData = p; this.room.setProfile(this.me, p); }
+  profile(p) { Object.assign(this.profileData, p); if (this.me) this.room.setProfile(this.me, p); }
   close() {
     this.closed = true;
     clearInterval(this.beat);
@@ -137,11 +161,14 @@ export class GuestSession {
     this.onStatus(this.joined ? 'reconnecting' : 'connecting');
     this.started = Date.now();
     const peer = (this.peer = new Peer(peerOptions()));
-    peer.on('open', () => { this.onPeer(peer); this.dial(); });
+    let dialed = false;
+    peer.on('open', () => { this.onPeer(peer); if (!dialed) { dialed = true; this.dial(); } });
+    keepAlive(peer, () => this.closed || this.peer !== peer);
     peer.on('error', (e) => {
       if (this.closed || this.peer !== peer) return;
       if (e.type === 'peer-unavailable' && !this.joined && this.tries >= 1) { this.stop(); return this.onStatus('noroom'); }
       if (e.type === 'peer-unavailable' && !String(e.message).includes(PREFIX)) return; // 視訊對象離線，不影響遊戲
+      if (this.conn?.open && e.type !== 'peer-unavailable') return; // 和房主的連線還在，不用重來
       this.retry();
     });
   }
@@ -168,7 +195,7 @@ export class GuestSession {
   }
   retry() {
     if (this.closed || this.waiting) return;
-    if (++this.tries > 12) { this.stop(); return this.onStatus('failed'); }
+    if (++this.tries > (this.joined ? 12 : 4)) { this.stop(); return this.onStatus('failed'); }
     this.waiting = true;
     this.onStatus(this.joined ? 'reconnecting' : 'connecting');
     const old = this.peer;
@@ -178,7 +205,7 @@ export class GuestSession {
   send(d) { if (this.conn?.open) this.conn.send(d); }
   act(a) { this.send({ k: 'act', a }); }
   emote(e) { this.send({ k: 'emote', e }); }
-  profile(p) { this.profileData = p; this.send({ k: 'me', ...p }); }
+  profile(p) { Object.assign(this.profileData, p); this.send({ k: 'me', ...p }); }
   stop() { this.closed = true; clearInterval(this.beat); const p = this.peer; setTimeout(() => p.destroy(), 400); }
   close() { this.send({ k: 'quit' }); this.stop(); }
 }

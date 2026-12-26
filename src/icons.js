@@ -31,6 +31,7 @@ const art = {
   mic: `<rect x="22" y="5" width="20" height="33" rx="10" fill="#fff"/><path d="M13 29c0 24 38 24 38 0M32 47v11M22 58h20"/>`,
   cam: `<rect x="5" y="16" width="37" height="33" rx="8" fill="#fff"/><path d="M42 29l16-9v25l-16-9z" fill="#fff"/><circle cx="18" cy="28" r="4" fill="${K}"/>`,
   sound: `<path d="M7 24h11l15-13v42L18 40H7z" fill="#fff"/><path d="M42 23q7 9 0 18M50 15q13 17 0 34"/>`,
+  music: `<path d="M23 47V13l32-6v34"/><path d="M23 23l32-6V7l-32 6z" fill="#8f5bd6"/><ellipse cx="15" cy="48" rx="9" ry="7" fill="#8f5bd6"/><ellipse cx="47" cy="42" rx="9" ry="7" fill="#8f5bd6"/>`,
   voice: `<path d="M9 8h46a4 4 0 014 4v28a4 4 0 01-4 4H33L20 57V44H9a4 4 0 01-4-4V12a4 4 0 014-4z" fill="#fff"/><path d="M19 22v8M28 17v18M37 21v10M46 24v4" stroke-width="4.500"/>`,
   help: `<circle cx="32" cy="32" r="26" fill="#fff"/><path d="M23 25c0-13 19-12 18-1 0 7-9 7-9 14M32 47v.5" stroke-width="6"/>`,
   play: `<path d="M19 10l34 22-34 22z" fill="#fff"/>`,

@@ -35,7 +35,7 @@ export class Room {
     }
     Object.assign(m, { send, peer, on: true });
     this.setProfile(m, { name, folk }, true);
-    if (this.game) this.pushGame([], m);
+    if (this.game) { this.schedule(); this.pushGame([], m); }
     this.pushLobby();
     return m;
   }
@@ -44,7 +44,8 @@ export class Room {
     const taken = this.members.filter((x) => x !== m).map((x) => x.folk);
     const want = FOLK.some((f) => f.id === folk) ? folk : m.folk;
     m.folk = want && !taken.includes(want) ? want : m.folk && !taken.includes(m.folk) ? m.folk : FOLK.find((f) => !taken.includes(f.id)).id;
-    m.name = cleanName(name) || folkOf(m.folk).name; // 沒取名字就用角色名稱
+    if (name !== undefined) m.raw = cleanName(name);
+    m.name = m.raw || folkOf(m.folk).name; // 沒取名字就用角色名稱
     if (!quiet) this.pushLobby();
   }
   leave(m, gone = false) {
@@ -69,12 +70,12 @@ export class Room {
   pushLobby() {
     const members = this.members.map((m) => ({ name: m.name, folk: m.folk, on: m.on, peer: m.peer }));
     this.members.forEach((m, i) => m.on && m.send({ k: 'lobby', you: i, members, mode: this.mode, size: this.size(), code: this.code, playing: !!this.game }));
+    if (!this.game && this.members.length) this.save?.(this.snapshot());
   }
 
   // ── 遊戲 ──
   start(seed = Math.floor(Math.random() * 2 ** 31)) {
     if (this.game) return;
-    this.members = this.members.filter((m) => m.on);
     const rng = makeRng(seed ^ 0x5bd1e995);
     const free = FOLK.map((f) => f.id).filter((id) => !this.members.some((m) => m.folk === id));
     const names = [...BOT_NAMES].sort(() => rng() - 0.5);
@@ -114,7 +115,7 @@ export class Room {
     const left = this.deadline ? Math.max(0, this.deadline - Date.now()) : 0;
     this.members.forEach((m, i) => {
       if (!m.on || (only && only !== m)) return;
-      m.send({ k: 'game', view: this.game.view(i), events, left, peers: this.members.map((x) => (x.on ? x.peer : null)), off: this.members.map((x) => !x.on) });
+      m.send({ k: 'game', view: this.game.view(i), events, left, peers: this.members.map((x) => (x.on ? x.peer : null)), off: this.members.map((x) => !x.on), resync: !!only });
     });
   }
   flush() {
@@ -162,16 +163,17 @@ export class Room {
 
   // ── 房主重新整理網頁後可以接著玩 ──
   snapshot() {
-    const { rng, ...g } = this.game;
-    return JSON.stringify({ code: this.code, mode: this.mode, fill: this.fill, at: Date.now(), game: g, members: this.members.map(({ token, name, folk }) => ({ token, name, folk })) });
+    const { rng, ...g } = this.game || {};
+    return JSON.stringify({ code: this.code, mode: this.mode, fill: this.fill, at: Date.now(), game: this.game && g, members: this.members.map(({ token, name, raw, folk }) => ({ token, name, raw, folk })) });
   }
   static restore(json, save) {
     const d = JSON.parse(json);
     const r = new Room({ code: d.code, save });
     r.mode = d.mode;
     r.fill = d.fill;
-    r.members = d.members.map((m) => ({ ...m, on: false, peer: null, send() {} }));
-    r.game = Object.assign(Object.create(Game.prototype), d.game, { rng: Math.random });
+    // 還在大廳的話只留房主，朋友會自己連回來
+    r.members = d.members.slice(0, d.game ? undefined : 1).map((m) => ({ ...m, on: false, peer: null, send() {} }));
+    if (d.game) r.game = Object.assign(Object.create(Game.prototype), d.game, { rng: Math.random });
     r.busy = Date.now() + 6000; // 給朋友一點時間連回來
     return r;
   }

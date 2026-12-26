@@ -25,6 +25,8 @@ function boot() {
 // 同一台電腦開兩個視窗時，只有正在用的那個出聲
 let other = false, micOn = false, telling = false, onQuiet = () => {}, gate = () => {};
 export const quiet = () => other || document.hidden;
+export const elsewhere = () => other; // 正在用另一個視窗玩
+export const context = () => { boot(); return ctx; };
 const tabs = window.BroadcastChannel && new BroadcastChannel('witch-town-sound');
 const claim = () => { tabs?.postMessage(1); if (other) { other = false; applySound(); onQuiet(); } };
 if (tabs) tabs.onmessage = () => { other = true; window.speechSynthesis?.cancel(); applySound(); onQuiet(); };

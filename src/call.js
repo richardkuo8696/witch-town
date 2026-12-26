@@ -1,8 +1,11 @@
 // 視訊與語音：每個人把自己的影像直接傳給房間裡的其他人。預設全部關閉，按了才會開。
 // 影像刻意用小尺寸與低張數，手機才不會發燙。
 
+import { Gate, Meter, farLevel } from './gate.js';
+
 export class Call {
-  constructor({ onStream, onState }) {
+  constructor({ onStream, onState, audio = () => null, hearing = () => true, active = () => true }) {
+    Object.assign(this, { audio, hearing, active }); // 防回音要知道：現在聽不聽得到朋友、是不是正在用這個視窗
     this.onStream = onStream; // (peerId, MediaStream|null)
     this.onState = onState;
     this.peers = [];
@@ -69,7 +72,25 @@ export class Call {
   // 朗讀的時候暫停收音，朋友才不會聽到兩次
   hush(on) {
     this.hushed = on;
-    this.stream?.getAudioTracks().forEach((t) => { t.enabled = !on; });
+    this.send();
+  }
+  send() {
+    const on = !this.hushed && this.open !== false && this.active();
+    this.stream?.getAudioTracks().forEach((t) => { if (t.enabled !== on) t.enabled = on; });
+  }
+  // 看著大家的音量，把喇叭漏回麥克風的聲音擋下來
+  guard(track) {
+    this.open = true;
+    let meter;
+    try { const ctx = this.audio(); if (ctx) meter = new Meter(ctx, track); } catch { /* 量不到就不擋，至少聲音會通 */ }
+    const gate = new Gate();
+    const timer = setInterval(() => {
+      if (track.readyState !== 'live' || !this.stream?.getAudioTracks().includes(track)) { clearInterval(timer); meter?.stop(); return; }
+      const mine = meter?.read() ?? null;
+      const far = this.hearing() ? Math.max(0, ...[...this.in.values()].map((c) => farLevel(c.peerConnection))) : 0;
+      this.open = mine === null || gate.step(performance.now(), mine, far);
+      this.send();
+    }, 40);
   }
   async toggle(kind) {
     if (this.busy) return; // 連按兩下不要開出兩支麥克風
@@ -81,7 +102,7 @@ export class Call {
     const type = kind === 'mic' ? 'audio' : 'video';
     if (on) {
       const got = await navigator.mediaDevices.getUserMedia(kind === 'mic'
-        ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }
+        ? { audio: { echoCancellation: 'all', noiseSuppression: true, autoGainControl: true } }
         : { video: { width: { ideal: 240 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 15 }, facingMode: 'user' } });
       this.stream = new MediaStream([...(this.stream?.getTracks() || []).filter((t) => t.kind !== type), ...got.getTracks()]);
     } else {
@@ -90,7 +111,8 @@ export class Call {
       this.stream = keep.length ? new MediaStream(keep) : null;
     }
     this[kind] = on;
-    if (this.hushed) this.hush(true);
+    if (on && kind === 'mic') this.guard(this.stream.getAudioTracks()[0]);
+    this.send();
     for (const c of this.out.values()) c.close();
     this.out.clear();
     this.dial();

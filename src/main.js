@@ -4,7 +4,7 @@ import qrcode from 'qrcode-generator';
 import { CARDS, TRYALS, FOLK, MODES, MIN_PLAYERS, MAX_PLAYERS, folkOf } from './cards.js';
 import { h, icon, iconBtn, btn } from './dom.js';
 import { store } from './store.js';
-import { sfx, say, wake, applySound, setMood, setupSound, setMic, setTelling, quiet } from './audio.js';
+import { sfx, say, wake, applySound, setMood, setupSound, setMic, setTelling, quiet, elsewhere, context } from './audio.js';
 import { Stage, wait } from './scene/stage.js';
 import { band, reveal, iris, ultCut, call as chant } from './cine.js';
 import { LocalSession, HostSession, GuestSession, newCode, validCode, savedRoom, claimTab } from './net.js';
@@ -34,7 +34,11 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 
 // ───────── 視訊 ─────────
 const media = new Map(); // peerId → <video>
+const hearing = () => !quiet() && store.friends;
 const call = new Call({
+  audio: context,
+  hearing,
+  active: () => !elsewhere(),
   onStream(id, s) {
     let v = media.get(id);
     if (!s) { v?.remove(); media.delete(id); }
@@ -61,7 +65,7 @@ const call = new Call({
   },
 });
 // 自己的影像永遠靜音；朋友的聲音可以關掉（在同一個房間玩時用得到）
-function muteFriends() { media.forEach((v, id) => { v.muted = id === call.peer?.id || quiet() || !store.friends; }); }
+function muteFriends() { media.forEach((v, id) => { v.muted = id === call.peer?.id || !hearing(); }); }
 setupSound({ onQuiet: muteFriends, gate: (on) => call.hush(on) });
 document.addEventListener('visibilitychange', () => { applySound(); muteFriends(); });
 async function toggleCall(kind) {

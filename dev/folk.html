@@ -1,0 +1,12 @@
+<body style="margin:0;background:#8d83b8"><div id="o" style="display:flex;flex-wrap:wrap;width:1300px"></div><script type="module">
+import * as THREE from 'three';
+import {portraits,Folk} from '/src/scene/folk.js';
+import {FOLK} from '/src/cards.js';
+const r=new THREE.WebGLRenderer({antialias:true,alpha:true});
+const p=portraits(r,FOLK.map(f=>f.id),256);
+for(const f of FOLK){const i=new Image(170);i.src=p[f.id];o.append(i)}
+const s=new THREE.Scene();s.background=new THREE.Color(0x6d64a0);s.add(new THREE.HemisphereLight(0xfff2e0,0x9a86c9,2.2));const d=new THREE.DirectionalLight(0xfff0d8,2.6);d.position.set(-2,3,4);s.add(d);
+FOLK.forEach((f,i)=>{const k=new Folk(f.id);k.root.position.set((i%8-3.5)*1.7,-(i>>3)*2.9,0);k.root.rotation.y=.25;if(i==13)k.wearHat();if(i==14)k.makeGhost();if(i==1)k.play('throw');k.update(.3);s.add(k.root)});
+const c=new THREE.PerspectiveCamera(26,1300/560,.1,50);c.position.set(0,-.2,12.6);c.lookAt(0,-.45,0);r.setSize(1300,560);r.render(s,c);document.body.append(r.domElement);
+document.title='ready';
+</script>

@@ -1,0 +1,94 @@
+// 視訊與語音：每個人把自己的影像直接傳給房間裡的其他人。預設全部關閉，按了才會開。
+// 影像刻意用小尺寸與低張數，手機才不會發燙。
+
+export class Call {
+  constructor({ onStream, onState }) {
+    this.onStream = onStream; // (peerId, MediaStream|null)
+    this.onState = onState;
+    this.peers = [];
+    this.out = new Map();
+    this.in = new Map();
+    this.stream = null;
+    this.mic = false;
+    this.cam = false;
+  }
+  attach(peer) {
+    if (this.peer === peer) return;
+    this.dropAll();
+    this.peer = peer;
+    peer.on('call', (c) => {
+      // 只接受同一個房間的人
+      if (!this.peers.includes(c.peer)) return c.close();
+      c.answer();
+      const old = this.in.get(c.peer);
+      this.in.set(c.peer, c);
+      old?.close();
+      c.on('stream', (s) => this.in.get(c.peer) === c && this.onStream(c.peer, s));
+      const end = () => { if (this.in.get(c.peer) === c) { this.in.delete(c.peer); this.onStream(c.peer, null); } };
+      c.on('close', end);
+      c.on('error', end);
+    });
+  }
+  setPeers(ids) {
+    const me = this.peer?.id;
+    this.peers = ids.filter((id) => id && id !== me);
+    for (const [id, c] of this.out) if (!this.peers.includes(id)) { c.close(); this.out.delete(id); }
+    for (const [id, c] of this.in) if (!this.peers.includes(id)) { c.close(); this.in.delete(id); this.onStream(id, null); }
+    this.dial();
+  }
+  dial() {
+    if (!this.stream || !this.peer?.open) return;
+    for (const id of this.peers) {
+      if (this.out.has(id)) continue;
+      const c = this.peer.call(id, this.stream);
+      if (!c) continue;
+      this.out.set(id, c);
+      const end = () => this.out.get(id) === c && this.out.delete(id);
+      c.on('close', end);
+      c.on('error', end);
+      this.slim(c);
+    }
+  }
+  // 人越多，每一路影像就送得越小
+  async slim(c) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const s = c.peerConnection?.getSenders?.().find((x) => x.track?.kind === 'video');
+    if (!s) return;
+    const p = s.getParameters();
+    if (!p.encodings?.length) return;
+    p.encodings[0].maxBitrate = this.peers.length > 5 ? 70e3 : 130e3;
+    p.encodings[0].maxFramerate = this.peers.length > 5 ? 10 : 15;
+    s.setParameters(p).catch(() => {});
+  }
+  async toggle(kind) {
+    const on = !this[kind];
+    const type = kind === 'mic' ? 'audio' : 'video';
+    if (on) {
+      const got = await navigator.mediaDevices.getUserMedia(kind === 'mic'
+        ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }
+        : { video: { width: { ideal: 240 }, height: { ideal: 240 }, frameRate: { ideal: 15, max: 15 }, facingMode: 'user' } });
+      this.stream = new MediaStream([...(this.stream?.getTracks() || []).filter((t) => t.kind !== type), ...got.getTracks()]);
+    } else {
+      const keep = [];
+      for (const t of this.stream?.getTracks() || []) t.kind === type ? t.stop() : keep.push(t);
+      this.stream = keep.length ? new MediaStream(keep) : null;
+    }
+    this[kind] = on;
+    for (const c of this.out.values()) c.close();
+    this.out.clear();
+    this.dial();
+    this.onState();
+  }
+  dropAll() {
+    for (const m of [this.out, this.in]) { for (const c of m.values()) c.close(); m.clear(); }
+  }
+  stop() {
+    this.dropAll();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    this.mic = this.cam = false;
+    this.peers = [];
+    this.peer = null;
+    this.onState();
+  }
+}

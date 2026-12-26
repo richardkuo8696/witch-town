@@ -1,5 +1,6 @@
 // 造型工具箱：把很多小零件合成一個網格，整座小鎮只需要很少的繪製次數，手機也能順。
 import * as THREE from 'three';
+import { lite } from '../device.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -36,7 +37,7 @@ export function outline(w) {
 
 const cache = new Map();
 const memo = (key, make) => { if (!cache.has(key)) { const g = make(); cache.set(key, g.index ? g.toNonIndexed() : g); } return cache.get(key); };
-const lite = matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('lite');
+// 手機用比較省的面數，遠看一樣
 const seg = (n) => (lite && n > 6 ? Math.max(6, Math.round(n * 0.62)) : n);
 export const G = {
   ball: (n = 14) => ((n = seg(n)), 0) || memo(`b${n}`, () => new THREE.SphereGeometry(1, n, Math.round(n * 0.7))),

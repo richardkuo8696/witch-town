@@ -10,7 +10,36 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="女巫鎮">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="manifest" href="./manifest.webmanifest">
+<script>
+// Android 8 以下：Chrome 幫忙做的「安裝版」一開就會當掉（外殼用了那些手機不認得的格式），
+// 所以不提供安裝，桌面圖示就會是普通捷徑，用 Chrome 打開。
+(function () {
+  function add() { var l = document.createElement('link'); l.rel = 'manifest'; l.href = './manifest.webmanifest'; document.head.appendChild(l); }
+  var ua = navigator.userAgent, d = navigator.userAgentData, m = /Android (\d+)/.exec(ua);
+  if (!m) return add();
+  if (+m[1] < 9) return;
+  if (!d || !d.getHighEntropyValues) return add();
+  // 新版 Chrome 的瀏覽器字串一律寫 Android 10，要另外問真正的版本；問不到就不提供
+  d.getHighEntropyValues(['platformVersion']).then(function (v) { if (parseInt(v.platformVersion, 10) >= 9) add(); }, function () {});
+})();
+// 打不開時，給看得懂的說明，不要只剩下空白畫面
+window.__fail = function (title, text) {
+  if (document.getElementById('oops')) return;
+  var o = document.createElement('div');
+  o.id = 'oops';
+  o.innerHTML = '<b></b><p></p><button type="button">再試一次</button>';
+  o.children[0].textContent = title;
+  o.children[1].textContent = text;
+  o.children[2].onclick = function () { location.reload(); };
+  document.body.appendChild(o);
+};
+addEventListener('error', function (e) {
+  if (window.__ready) return;
+  if (e.target && e.target !== window && e.target.tagName === 'SCRIPT') return __fail('網路不太順', '遊戲沒有下載完，請檢查網路再試一次');
+  if (e.message) __fail(/webgl/i.test(e.message) ? '這台裝置打不開 3D 畫面' : '遊戲打不開', '請先更新 Chrome，或把其他程式關掉再試一次');
+}, true);
+setTimeout(function () { if (!window.__ready) __fail('還在準備', '網路比較慢的話請再等一下，或按下面的按鈕'); }, 25000);
+</script>
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icon-180.png">
 </head>

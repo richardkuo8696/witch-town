@@ -4,9 +4,9 @@ import { Kit, G, toon, INK } from './kit.js';
 import { drawFaces, FACES, COLS, ROWS } from './face.js';
 import { R, headGeo, faceGeo, scalp, bangs, nape, tricorn, sides, backs, lock, shade, wrap, at, P3 } from './shape.js';
 import { Pose, MOVES } from './moves.js';
+import { touch, weak } from '../device.js';
 
 const NECK = 0.95, HY = 0.53; // 脖子高度、頭中心離脖子的距離
-const touch = matchMedia('(pointer: coarse)').matches;
 const PI = Math.PI;
 const iris = (dark, main, light, o = {}) => ({ dark, main, light, ...o });
 
@@ -325,7 +325,7 @@ function arm(id, side) {
 }
 
 export class Folk {
-  constructor(id, cell = touch ? 200 : 300) {
+  constructor(id, cell = weak ? 144 : touch ? 200 : 300) {
     const L = LOOK[id];
     this.id = id;
     this.root = new THREE.Group();
@@ -465,7 +465,7 @@ export function portraits(renderer, ids, size = 256) {
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.setClearColor(0, 0);
   for (const id of ids) {
-    const f = new Folk(id, 200);
+    const f = new Folk(id, weak ? 144 : 200);
     for (const mood of ['calm', 'bold', 'shock', 'happy']) {
       if (mood !== 'calm' && size < 200) continue;
       f.setFace(mood);

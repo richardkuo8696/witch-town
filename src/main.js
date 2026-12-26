@@ -5,6 +5,7 @@ import { CARDS, TRYALS, FOLK, MODES, MIN_PLAYERS, MAX_PLAYERS, folkOf } from './
 import { h, icon, iconBtn, btn } from './dom.js';
 import { store } from './store.js';
 import { sfx, say, wake, applySound, setMood, setupSound, setMic, setTelling, quiet, elsewhere, context } from './audio.js';
+import { markWeak } from './device.js';
 import { Stage, wait } from './scene/stage.js';
 import { band, reveal, iris, ultCut, call as chant } from './cine.js';
 import { LocalSession, HostSession, GuestSession, newCode, validCode, savedRoom, claimTab } from './net.js';
@@ -14,6 +15,14 @@ import { EMOTES } from './room.js';
 
 const ui = document.getElementById('ui');
 const stage = new Stage(document.getElementById('view'));
+// 顯示卡忙不過來、畫面被系統收走時：等一下看會不會自己回來，不會就請玩家重開（改用省電畫質）
+let lostTimer = 0;
+stage.canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  markWeak();
+  lostTimer = setTimeout(() => window.__fail('畫面休息了一下', '按下面的按鈕，會用比較省電的畫面重新打開'), 4000);
+});
+stage.canvas.addEventListener('webglcontextrestored', () => { clearTimeout(lostTimer); document.getElementById('oops')?.remove(); });
 const face = (id, mood) => stage.faces[mood ? `${id}-${mood}` : id] || stage.faces[id];
 if (!FOLK.some((f) => f.id === store.folk)) store.folk = FOLK[Math.floor(Math.random() * FOLK.length)].id;
 
@@ -1038,4 +1047,4 @@ document.addEventListener('visibilitychange', () => {
   else if (screen === 'game' && navigator.wakeLock) navigator.wakeLock.request('screen').then((l) => { lock = l; }).catch(() => {});
 });
 if (import.meta.env.DEV) Object.assign(window, { __stage: stage, __app: () => ({ view, lobby, session, screen, queue, pumping, call, media, myNet }) });
-requestAnimationFrame(() => { const l = document.getElementById('load'); l.style.opacity = 0; setTimeout(() => l.remove(), 500); });
+requestAnimationFrame(() => { window.__ready = true; document.getElementById('oops')?.remove(); const l = document.getElementById('load'); l.style.opacity = 0; setTimeout(() => l.remove(), 500); });

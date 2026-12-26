@@ -5,8 +5,8 @@ import { Folk, portraits } from './folk.js';
 import { Kit, G, toon, glow, glowTexture } from './kit.js';
 import { dataUrl } from '../icons.js';
 import { FOLK } from '../cards.js';
+import { touch, weak } from '../device.js';
 
-const touch = matchMedia('(pointer: coarse)').matches;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const ease = { out: (t) => 1 - (1 - t) ** 3, in: (t) => t * t * t, back: (t) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2 };
@@ -15,12 +15,12 @@ export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
-    this.r = new THREE.WebGLRenderer({ canvas, antialias: !touch || devicePixelRatio < 2.5, powerPreference: touch ? 'low-power' : 'default' });
+    this.r = new THREE.WebGLRenderer({ canvas, antialias: !weak && (!touch || devicePixelRatio < 2.5), powerPreference: touch ? 'low-power' : 'default' });
     this.r.toneMapping = THREE.NoToneMapping;
     this.scene = new THREE.Scene();
     this.cam = new THREE.PerspectiveCamera(38, 1, 0.1, 140);
     this.world = new World(this.scene);
-    this.faces = portraits(this.r, FOLK.map((f) => f.id), touch ? 224 : 320);
+    this.faces = portraits(this.r, FOLK.map((f) => f.id), weak ? 160 : touch ? 224 : 320);
     this.folk = [];
     this.seats = [];
     this.tweens = new Set();
@@ -45,9 +45,10 @@ export class Stage {
     this.makePumpkins();
 
     // ── 省電：手機每秒 30 張、電腦 60 張；太慢就自動降低解析度 ──
-    this.fps = touch ? 30 : 60;
-    this.maxDpr = touch ? Math.min(devicePixelRatio, 1.75) : Math.min(devicePixelRatio, 2);
+    this.fps = weak ? 24 : touch ? 30 : 60;
+    this.maxDpr = weak ? Math.min(devicePixelRatio, 1.1) : touch ? Math.min(devicePixelRatio, 1.75) : Math.min(devicePixelRatio, 2);
     this.dpr = this.maxDpr;
+    if (weak) this.world.town.children[1].visible = false; // 背景不描邊，角色照樣有
     this.last = 0;
     this.cost = 0;
     this.slow = 0;

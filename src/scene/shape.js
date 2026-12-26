@@ -1,9 +1,8 @@
 // 角色專用的造型：有臉頰和下巴的頭、一束一束的頭髮、會跟著身體曲線的衣服和百褶。
 import * as THREE from 'three';
+import { lite } from '../device.js';
 
 export const R = 0.56;
-// 手機用比較省的面數，遠看一樣
-export const lite = matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('lite');
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 

@@ -90,7 +90,7 @@ function soundButtons() {
 function showTitle() {
   screen = 'title';
   clearUI();
-  setMood('dusk');
+  setMood('title');
   stage.clear();
   stage.parade(innerHeight > innerWidth ? ['girl', 'teller', 'farmer'] : ['girl', 'judge', 'teller', 'strong', 'child', 'farmer']);
   stage.setPad({ top: 60, bottom: 160, left: 10, right: 10 });
@@ -199,7 +199,7 @@ function showLobby() {
   if (screen !== 'lobby') {
     clearUI();
     screen = 'lobby';
-    setMood('dusk');
+    setMood('title');
     stage.clear();
     lobbyEls = null;
     say(isHost ? '選一個角色，再按開始。' : '選一個角色，等房主開始。');
@@ -295,13 +295,15 @@ function measure() {
   const flat = innerHeight <= 520 && innerWidth > innerHeight;
   
   ui.style.setProperty('--low', `${low.height}px`);
-  stage.setPad({ top: top.bottom + (flat ? 26 : 44), bottom: Math.max(90, low.height + (flat ? 30 : -14)), left: flat ? 80 : 14, right: flat ? 80 : 14 });
+  stage.setPad({ top: top.bottom + (flat ? 40 : 44), bottom: Math.max(90, low.height + (flat ? 30 : -14)), left: flat ? 80 : 14, right: flat ? 80 : 14 });
   measured = innerWidth * 1e4 + innerHeight;
 }
 addEventListener('resize', () => setTimeout(() => screen === 'game' && measure(), 60));
 stage.onFrame = () => {
   if (screen !== 'game' || !labels.length) return;
   if (measured !== innerWidth * 1e4 + innerHeight) measure();
+  const away = stage.look !== stage.home;
+  if (G.away !== away) { G.away = away; G.labs.style.opacity = away ? 0 : 1; }
   labels.forEach((l, i) => {
     const p = stage.headXY(i, i === view.me ? 0.1 : 0.22);
     const w = l.w || (l.w = l.el.offsetWidth), hh = l.h || (l.h = l.el.offsetHeight);
@@ -367,7 +369,7 @@ function render() {
   pickable = [];
   const night = ['night', 'confess', 'dawn'].includes(s.type);
   stage.world.target = night ? 1 : 0;
-  setMood(night ? 'night' : 'dusk');
+  setMood(night ? 'night' : s.type === 'over' ? 'end' : 'dusk');
   stage.folk.forEach((f, i) => { if (!f.ghost) f.mood = s.type === 'night' && i !== v.me ? 'sleep' : s.type === 'over' ? (v.winner === 'town') !== v.witches.includes(i) ? 'happy' : 'sad' : 'calm'; });
   stage.spot(s.type === 'turn' ? s.seat : null);
   const mine = isMine();
@@ -654,7 +656,7 @@ function showEnd() {
   const v = view;
   const town = v.winner === 'town';
   const win = town !== v.iAmWitch;
-  win ? sfx.win() : sfx.lose();
+  win ? (sfx.win(), sfx.cheer()) : sfx.lose();
   stage.folk.forEach((f, i) => { if (town !== v.witches.includes(i)) f.play('cheer'); });
   for (let i = 0; i < 4; i++) setTimeout(() => screen === 'game' && stage.burst(stage.home.at.clone().set((i - 1.5) * 2.4, 3.4, 0), [0xffd65a, 0xff6f81, 0x7fe0ab, 0x6cc4ea][i], 18, 5, 0.7), i * 260);
   const text = town ? '村民贏了！' : '女巫贏了！';
@@ -720,9 +722,9 @@ async function animate(e, next) {
         stage.folk[e.to].play('hit');
         b.red += e.pts;
       } else if (e.card === 'stocks') { sfx.nap(); stage.folk[e.to].play('shake'); b.naps++; }
-      else if (kind) { sfx.good(); stage.folk[e.to].play('hop'); }
+      else if (kind) { e.card === 'match' ? sfx.love() : sfx.good(); stage.folk[e.to].play('hop'); }
       else if (e.card === 'cat') { sfx.meow(); stage.folk[e.to].play('shake'); }
-      else { sfx.slash(); stage.folk[e.to].play('hit'); }
+      else { ({ arson: sfx.fire, robbery: sfx.coins, curse: sfx.potion, scapegoat: sfx.goat }[e.card] || sfx.slash)(); stage.folk[e.to].play('hit'); }
       if (e.to2 !== undefined) { await stage.throwIcon(e.to, e.to2, e.card); stage.burst(pos(e.to2), 0xc79bff, 12, 3); stage.folk[e.to2].play('hit'); }
       renderLabels();
       return wait(e.to2 === undefined ? 420 : 120);
@@ -731,6 +733,7 @@ async function animate(e, next) {
       closeModal(); hideFinger();
       const p = P[e.seat];
       stage.focus(e.seat);
+      setPhase(e.cause === 'brave' ? 'shield' : 'gavel', e.cause === 'brave' ? '自首' : '審判');
       speak(e.cause === 'brave' ? 'shield' : 'gavel', p.name + (e.cause === 'brave' ? '自首' : '被審判'), { voice: null });
       const mood = e.cause === 'brave' ? 'bold' : 'shock';
       stage.folk[e.seat].play('shake');
@@ -778,6 +781,7 @@ async function animate(e, next) {
       return wait(1100);
     case 'nightfall':
       closeModal(); hideFinger(); stage.setPicks([]); stage.spot(null);
+      setPhase('night', '夜晚');
       setMood('night');
       sfx.night();
       say('天黑了，女巫出來了。');
@@ -788,6 +792,7 @@ async function animate(e, next) {
       return;
     case 'sunrise':
       closeModal(); hideFinger(); stage.setPicks([]);
+      setPhase('constable', '天亮了');
       sfx.morning();
       say('天亮了。');
       stage.world.target = 0;
@@ -806,6 +811,7 @@ async function animate(e, next) {
       return wait(1400);
     case 'conspiracy':
       closeModal(); hideFinger();
+      setPhase('conspiracy', '傳染');
       sfx.wind();
       say('傳染！每個人拿走左邊朋友的一張身分卡。');
       stage.folk.forEach((f) => f.play('shake'));

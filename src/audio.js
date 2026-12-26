@@ -14,7 +14,7 @@ function boot() {
   const comp = ctx.createDynamicsCompressor();
   master.connect(comp).connect(ctx.destination);
   music = ctx.createGain();
-  music.gain.value = 0.32;
+  music.gain.value = level();
   music.connect(master);
   // 空曠小鎮的回音
   const len = ctx.sampleRate * 1.8;
@@ -73,6 +73,13 @@ function noise({ t = 0, d = 0.2, v = 0.3, f = 1200, to = null, q = 1, type = 'ba
 const bell = (n, t = 0, v = 0.2, d = 1.1) => { tone(N(n), { t, d, v }); tone(N(n) * 2.01, { t, d: d * 0.6, v: v * 0.35 }); tone(N(n) * 3.9, { t, d: d * 0.25, v: v * 0.15 }); };
 
 export const sfx = {
+  fire() { noise({ d: 0.9, f: 500, to: 2400, v: 0.4, q: 0.7 }); for (let i = 0; i < 5; i++) noise({ t: 0.1 + i * 0.13, d: 0.04, f: 3000, v: 0.3 }); },
+  coins() { [88, 91, 95, 91, 96].forEach((n, i) => bell(n, i * 0.06, 0.13, 0.25)); },
+  love() { [72, 76, 79, 83, 88].forEach((n, i) => bell(n, i * 0.09, 0.15, 0.9)); },
+  potion() { for (let i = 0; i < 6; i++) tone(260 + i * 70, { t: i * 0.07, d: 0.1, v: 0.18, to: 420 + i * 90 }); },
+  goat() { for (let i = 0; i < 6; i++) tone(430 + (i % 2) * 45, { t: i * 0.07, d: 0.08, v: 0.13, type: 'sawtooth' }); },
+  drum() { for (let i = 0; i < 14; i++) noise({ t: i * 0.055, d: 0.06, f: 320, v: 0.12 + i * 0.018, type: 'lowpass' }); },
+  cheer() { for (let i = 0; i < 7; i++) noise({ t: Math.random() * 0.5, d: 0.5, f: 900 + Math.random() * 900, to: 1500, v: 0.1, q: 3 }); for (let i = 0; i < 22; i++) noise({ t: 0.1 + Math.random() * 1.4, d: 0.03, f: 1500 + Math.random() * 900, v: 0.22 }); },
   tap() { tone(620, { d: 0.09, v: 0.22, to: 900, type: 'triangle' }); },
   back() { tone(520, { d: 0.1, v: 0.2, to: 340, type: 'triangle' }); },
   select() { bell(76, 0, 0.14, 0.4); bell(83, 0.05, 0.12, 0.4); },
@@ -99,22 +106,73 @@ export const sfx = {
   pop() { tone(420, { d: 0.12, v: 0.25, to: 880 }); },
 };
 
-// ── 背景音樂：音樂盒風格的小調旋律 ──
-let timer = 0, bar = 0, mood = 'dusk';
-const CHORDS = { dusk: [[57, 64, 69, 72], [53, 60, 69, 72], [55, 62, 67, 71], [52, 59, 68, 71]], night: [[50, 57, 62, 65], [46, 53, 62, 65], [51, 58, 63, 67], [45, 52, 61, 64]] };
-const RIFFS = [[0, 2, 3, 2, 1, 2, 3, -1], [3, -1, 2, 1, 2, -1, 1, 0], [0, 1, 2, 3, -1, 3, 2, -1], [3, 2, -1, 1, 0, -1, 1, 2]];
-function schedule() {
-  timer = setTimeout(schedule, mood === 'night' ? 3200 : 2400);
-  if (!ctx || ctx.state !== 'running' || document.hidden || !store.sound) return;
-  const beat = mood === 'night' ? 0.4 : 0.3;
-  const ch = CHORDS[mood][bar % 4];
-  const riff = RIFFS[(bar * 7 + (bar >> 2)) % 4];
-  tone(N(ch[0] - 12), { d: beat * 7, v: 0.32, type: 'triangle', out: music, a: 0.03 });
-  tone(N(ch[1]), { d: beat * 7, v: 0.07, type: 'triangle', out: music, a: 0.3 });
-  riff.forEach((r, i) => { if (r >= 0) { const f = N(ch[r] + 12); tone(f, { t: i * beat, d: 0.9, v: 0.17, out: music }); tone(f * 3, { t: i * beat, d: 0.25, v: 0.03, out: music }); } });
-  bar++;
+// ── 背景音樂：自己寫的三首曲子，即時演奏，不用下載 ──
+// 首頁與白天是小調華爾滋（神秘又俏皮），夜晚是慢速搖籃曲，結束是大調慶祝版。
+const S = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
+const note = (x) => S[x.slice(0, -1)] + 12 * (Number(x.at(-1)) + 1);
+const line = (str) => str.split('|').map((bar) => { let t = 0; return bar.trim().split(/\s+/).map((w) => { const [p, d] = w.split(':'); const e = { t, d: Number(d || 1), n: p === '-' ? null : note(p) }; t += e.d; return e; }); });
+const CH = { Am: 'A2 C4 E4', E: 'E2 B3 G#4', Dm: 'D2 A3 F4', Bd: 'B2 D4 F4', C: 'C3 E4 G4', F: 'F2 A3 C4', G: 'G2 B3 D4', Em: 'E2 B3 G4', Bb: 'A#2 D4 F4', Gm: 'G2 A#3 D4', A7: 'A2 C#4 G4' };
+const chords = (str) => str.split(' ').map((c) => CH[c].split(' ').map(note));
+const waltzA = line('A4 C5 E5 | D5:1.5 C5:.5 B4 | C5 A4 E4 | A4:3 | D5 F5 A5 | G5:1.5 F5:.5 E5 | F5 D5 B4 | G#4:2 B4 | A4 C5 E5 | E5:1.5 D5:.5 B4 | C5 E5 A5 | G5:2 E5 | F5 A5 C6 | A5:1.5 F5:.5 D5 | E5 G#5 B5 | A5:3');
+const chordA = chords('Am E Am Am Dm Am Bd E Am E Am C F Dm E Am');
+const waltzB = line('G5:2 E5 | D5:1.5 E5:.5 F5 | E5:2 C5 | B4:3 | A4 C5 F5 | E5:2 G5 | F5 E5 D5 | E5:2 G#4');
+const chordB = chords('C G Am Em F C Dm E');
+const SONG = {
+  title: { beats: 3, bpm: 104, mel: [...waltzA, ...waltzB], ch: [...chordA, ...chordB], drums: 0, vol: 0.66 },
+  dusk: { beats: 3, bpm: 126, mel: [...waltzA, ...waltzB, ...waltzB.map((b) => b.map((e) => ({ ...e, n: e.n && e.n - 12 })))], ch: [...chordA, ...chordB, ...chordB], drums: 1, vol: 0.55 },
+  night: { beats: 4, bpm: 70, mel: line('A5:1.5 F5:.5 D5:2 | -:1 F5 D5 A4 | G5:1.5 D5:.5 A#4:2 | -:1 C#5 E5 G5 | F5:3 E5 | D5:2 A#4:2 | A4:1 A#4 D5 G5 | E5:2 C#5:2'), ch: chords('Dm Bb Gm A7 Dm Bb Gm A7'), pad: 1, vol: 0.6 },
+  end: { beats: 3, bpm: 144, mel: line('G5 E5 G5 | C6:2 G5 | A5 F5 A5 | G5:3 | F5 A5 C6 | B5:1.5 A5:.5 G5 | E5 G5 B4 | C5:3'), ch: chords('C C F C F G G C'), drums: 1, vol: 0.66 },
+};
+let timer = 0, bar = 0, mood = 'title', nextAt = 0;
+function pluck(n, t, d, v) { tone(N(n), { t, d, v, type: 'triangle', out: music }); tone(N(n) * 2, { t, d: d * 0.5, v: v * 0.3, out: music }); }
+function celesta(n, t, d, v) { const f = N(n); tone(f, { t, d: d + 0.7, v, out: music }); tone(f * 2, { t, d: d * 0.7 + 0.2, v: v * 0.28, out: music }); tone(f * 4.02, { t, d: 0.22, v: v * 0.2, out: music }); }
+function playBar(song, i, t0) {
+  const q = 60 / song.bpm;
+  const c = song.ch[i % song.ch.length];
+  tone(N(c[0]), { t: t0, d: q * song.beats * 0.85, v: 0.3, type: 'triangle', out: music, a: 0.015 });
+  if (song.pad) {
+    for (const n of [c[1], c[2], c[1] + 12]) { tone(N(n), { t: t0, d: q * 4.6, v: 0.055, type: 'triangle', out: music, a: q * 1.4 }); tone(N(n) * 1.004, { t: t0, d: q * 4.6, v: 0.045, out: music, a: q * 1.6 }); }
+    [c[1], c[2], c[1] + 12, c[2]].forEach((n, k) => pluck(n + 12, t0 + k * q, 0.8, 0.045));
+  } else for (let b = 1; b < song.beats; b++) { pluck(c[1], t0 + b * q, 0.16, 0.1); pluck(c[2], t0 + b * q + 0.012, 0.16, 0.09); }
+  for (const e of song.mel[i % song.mel.length]) if (e.n) celesta(e.n, t0 + e.t * q, e.d * q, song.pad ? 0.13 : 0.17);
+  if (song.drums) { tick(t0, 0.05, 160); for (let b = 1; b < song.beats; b++) tick(t0 + b * q, 0.035, 6500); if (i % 4 === 3) tick(t0 + (song.beats - 0.5) * q, 0.03, 6500); }
 }
-export function setMood(m) { mood = m; }
+let hiss = null;
+function tick(t, v, f) {
+  if (!hiss) { hiss = ctx.createBuffer(1, ctx.sampleRate * 0.08, ctx.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2; }
+  const s = ctx.createBufferSource(), g = ctx.createGain(), l = ctx.createBiquadFilter();
+  s.buffer = hiss; l.type = f > 1000 ? 'highpass' : 'lowpass'; l.frequency.value = f; g.gain.value = f > 1000 ? v : v * 7;
+  s.connect(l).connect(g).connect(music);
+  s.start(ctx.currentTime + t);
+}
+function schedule() {
+  timer = setTimeout(schedule, 250);
+  if (!ctx || ctx.state !== 'running' || !store.sound) { nextAt = 0; return; }
+  const now = ctx.currentTime;
+  if (nextAt < now) nextAt = now + 0.08;
+  while (nextAt < now + 0.7) {
+    const song = SONG[mood];
+    playBar(song, bar++, nextAt - now);
+    nextAt += (60 / song.bpm) * song.beats;
+  }
+}
+const level = () => SONG[mood].vol;
+export function setMood(m) {
+  if (m === mood) return;
+  mood = m;
+  bar = 0;
+  if (!ctx) return;
+  // 舊曲子淡出，新曲子從頭開始
+  const old = music;
+  old.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
+  setTimeout(() => old.disconnect(), 2500);
+  music = ctx.createGain();
+  music.gain.value = level();
+  music.connect(master);
+  nextAt = ctx.currentTime + 0.5;
+}
+// 切到背景就整個停下來，省電
+document.addEventListener('visibilitychange', () => { if (ctx) document.hidden ? ctx.suspend() : ctx.resume(); });
 
 // ── 朗讀 ──
 let voice = null;
@@ -135,7 +193,7 @@ export function say(text, { force = false } = {}) {
   if (voice) u.voice = voice;
   u.rate = 0.95;
   u.pitch = 1.2;
-  u.onstart = () => music?.gain.setTargetAtTime(0.14, ctx.currentTime, 0.1);
-  u.onend = u.onerror = () => music?.gain.setTargetAtTime(0.32, ctx.currentTime, 0.4);
+  u.onstart = () => music?.gain.setTargetAtTime(level() * 0.4, ctx.currentTime, 0.1);
+  u.onend = u.onerror = () => music?.gain.setTargetAtTime(level(), ctx.currentTime, 0.4);
   speechSynthesis.speak(u);
 }

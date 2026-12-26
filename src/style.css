@@ -45,7 +45,7 @@ i.i img { width: 100%; height: 100%; display: block; }
 .logo span { display: inline-block; }
 .logo span:nth-child(1) { rotate: -7deg; } .logo span:nth-child(2) { translate: 0 -10%; color: var(--moon); } .logo span:nth-child(3) { rotate: 7deg; }
 .title .go { display: flex; flex-direction: column; gap: 18px; width: min(340px, 84vw); }
-.row { display: flex; gap: var(--gap); align-items: center; justify-content: center; }
+.row { display: flex; flex-wrap: wrap; gap: var(--gap); align-items: center; justify-content: center; }
 .corner { position: absolute; top: calc(12px + var(--st)); right: calc(12px + var(--sr)); display: flex; gap: 10px; }
 .corner.l { right: auto; left: calc(12px + var(--sl)); }
 
@@ -100,6 +100,7 @@ i.i img { width: 100%; height: 100%; display: block; }
 .phase .i { width: 36px; height: 36px; flex: none; border-radius: 50%; overflow: hidden; } .phase .i img { width: 100%; height: 100%; }
 .phase span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; }
 .phase u { position: absolute; left: 0; bottom: 0; height: 6px; background: var(--pumpkin); width: 100%; transform-origin: left; }
+.hud > div:first-child { transition: opacity .15s; }
 .lab { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; will-change: transform; pointer-events: none; }
 .lab .nm { max-width: 108px; padding: 1px 10px; border: 2.5px solid var(--ink); border-radius: 14px; background: var(--cream); font-size: var(--name); line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lab.turn .nm { background: var(--moon); } .lab.dead .nm { background: #cfdcf5; opacity: .85; } .lab.can .nm { background: var(--mint); }
@@ -180,8 +181,8 @@ i.i img { width: 100%; height: 100%; display: block; }
 .band.long { animation-duration: 1.6s; } .band.long img, .band.long .i, .band.long b { animation-duration: 1.6s; }
 @keyframes inL { 0% { transform: translateX(-90vw) } 24% { transform: translateX(1.5vw) } 82% { transform: translateX(3vw) } 100% { transform: translateX(90vw) } }
 @keyframes inR { 0% { transform: translateX(90vw) scaleX(1.5) } 24% { transform: translateX(-1.5vw) } 82% { transform: translateX(-3vw) } 100% { transform: translateX(-90vw) } }
-.white { position: absolute; inset: 0; background: #fff; animation: white .22s both; }
-@keyframes white { from { opacity: .95 } to { opacity: 0 } }
+.blink { position: absolute; inset: 0; background: #fff; animation: blink .22s both; }
+@keyframes blink { from { opacity: .95 } to { opacity: 0 } }
 .bars::before, .bars::after { content: ''; position: absolute; left: 0; right: 0; height: 8vh; background: var(--ink); animation: bars .25s both; }
 .bars::before { top: 0; transform-origin: top; } .bars::after { bottom: 0; transform-origin: bottom; }
 @keyframes bars { from { transform: scaleY(0) } }

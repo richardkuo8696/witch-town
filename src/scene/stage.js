@@ -80,6 +80,7 @@ export class Stage {
       this.slow = 0;
       this.cost = 1;
       if (this.dpr > 0.8) { this.dpr = Math.max(0.75, this.dpr * 0.8); this.resize(); }
+      else if (this.world.town.children[1].visible) this.world.town.children[1].visible = false; // 先省下背景描邊
       else this.fps = Math.max(24, this.fps - 12);
     }
   }
@@ -280,7 +281,7 @@ export class Stage {
       return g;
     });
   }
-  focus(i, ms = 0, close = 5.4) {
+  focus(i, ms = 0, close = this.h > this.w ? 8 : 5.6) {
     const p = this.seats[i];
     if (!p) return;
     const d = tmp.copy(this.home.pos).sub(p).setY(0).normalize();

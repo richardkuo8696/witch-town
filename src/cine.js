@@ -9,7 +9,7 @@ function show(...els) {
   els.forEach((e) => root.append(e));
   return () => els.forEach((e) => e.remove());
 }
-export function whiteFlash() { const off = show(h('div.white')); setTimeout(off, 240); }
+export function whiteFlash() { const off = show(h('div.blink')); setTimeout(off, 240); }
 
 export async function band({ text, img, ico, color, edge, long = false, lines = true }) {
   const b = h('div.band', { style: `--b:${color};--b2:${edge || 'var(--moon)'}` }, img && h('img', { src: img, alt: '' }), ico && icon(ico), h('b', text));
@@ -28,6 +28,7 @@ export async function reveal({ type, img }) {
   const bars = h('div.bars');
   const off = show(bars, h('div.flip', h('div', back, front)));
   sfx.whoosh();
+  sfx.drum();
   await wait(860);
   sfx.flip();
   const line = h('div.lines', { style: `--c:${type === 'witch' ? '#a35be0' : '#fff3b8'}` });

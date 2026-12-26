@@ -208,6 +208,7 @@ if (window.speechSynthesis) { findVoice(); speechSynthesis.onvoiceschanged = fin
 export function say(text, { force = false, must = false } = {}) {
   if (!window.speechSynthesis || (!store.voice && !force) || !text || quiet()) return;
   if (micOn && telling && !must) return;
+  if (judging && !force) return; // 法官還在說話，不要插嘴
   if (!voice) findVoice();
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -223,4 +224,28 @@ export function say(text, { force = false, must = false } = {}) {
   u.onstart = () => music?.gain.setTargetAtTime(level() * 0.4, ctx.currentTime, 0.1);
   u.onend = u.onerror = () => setTimeout(done, 250);
   speechSynthesis.speak(u);
+}
+
+// ── 法官旁白：像狼人殺一樣，慢、低、一句一句說，句子之間停一下 ──
+let judging = 0, judgeGuard = 0;
+export const hao = (seat) => `${['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'][seat]}號玩家`;
+export function judge(...lines) {
+  if (!window.speechSynthesis || !store.voice || quiet()) return;
+  if (!voice) findVoice();
+  if (!judging) { saying++; speechSynthesis.cancel(); }
+  gate(true); // 法官說話時大家的麥克風都先不收音，才不會從通話裡再聽到一次
+  music?.gain.setTargetAtTime(level() * 0.35, ctx.currentTime, 0.1);
+  const done = () => { clearTimeout(judgeGuard); if (!judging) return; judging = 0; music?.gain.setTargetAtTime(level(), ctx.currentTime, 0.5); gate(false); };
+  for (const text of lines) {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-TW';
+    if (voice) u.voice = voice;
+    u.rate = 0.82;
+    u.pitch = 0.78;
+    judging++;
+    u.onend = u.onerror = () => { if (judging && !--judging) { judging = 1; setTimeout(() => (judging === 1 ? done() : judging--), 250); } };
+    speechSynthesis.speak(u);
+  }
+  clearTimeout(judgeGuard);
+  judgeGuard = setTimeout(done, 2000 + judging * 900 + lines.join('').length * 420);
 }

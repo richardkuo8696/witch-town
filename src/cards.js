@@ -89,4 +89,5 @@ export function buildDeck(mode, n) {
 export const EVENT_MS = {
   deal: 900, turn: 500, draw: 450, play: 1250, reveal: 3000, die: 1700, napped: 1100, perk: 900, ult: 3300,
   nightfall: 5200, nightcall: 3600, sunrise: 3000, safe: 1700, conspiracy: 1900, swapped: 1200, cat: 1100, over: 600,
+  floor: 2600, talkend: 1300,
 };

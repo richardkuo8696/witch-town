@@ -15,6 +15,7 @@ export class Call {
     this.stream = null;
     this.mic = false;
     this.cam = false;
+    this.only = null; // 現在聲音可以送給誰：null 是所有人，不然只給名單上的
   }
   attach(peer) {
     if (this.peer === peer) return;
@@ -47,6 +48,8 @@ export class Call {
   }
   dial() {
     if (!this.stream || !this.peer?.open) return;
+    this.routing = true;
+    this.send();
     for (const id of this.peers) {
       if (this.out.has(id)) continue;
       const c = this.peer.call(id, this.stream);
@@ -57,6 +60,7 @@ export class Call {
       c.on('error', end);
       this.slim(c);
     }
+    this.route();
   }
   // 人越多，每一路影像就送得越小
   async slim(c) {
@@ -75,8 +79,31 @@ export class Call {
     this.send();
   }
   send() {
-    const on = !this.hushed && this.open !== false && this.active();
+    const on = !this.routing && this.only?.size !== 0 && !this.hushed && this.open !== false && this.active();
     this.stream?.getAudioTracks().forEach((t) => { if (t.enabled !== on) t.enabled = on; });
+  }
+  // 狼人殺的語音規則：晚上、別人發言、出局之後，聲音只送給可以聽的人。
+  // 換人之前先整個關掉，確定不該聽的人都斷開了才重新打開，不會漏出一個字
+  allow(only) {
+    const key = (x) => (x ? [...x].sort().join() : null);
+    if (key(only) === key(this.only)) return;
+    this.only = only;
+    this.route();
+  }
+  async route() {
+    const no = (this.routeNo = (this.routeNo || 0) + 1);
+    this.routing = true;
+    this.send();
+    const track = this.stream?.getAudioTracks()[0] || null;
+    const ok = await Promise.all([...this.out].map(async ([id, c]) => {
+      c.voice ||= c.peerConnection?.getSenders?.().find((x) => x.track?.kind === 'audio');
+      if (!c.voice) return true;
+      const want = this.only && !this.only.has(id) ? null : track;
+      try { if (c.voice.track !== want) await c.voice.replaceTrack(want); return true; } catch { return c.peerConnection?.connectionState === 'closed'; }
+    }));
+    if (no !== this.routeNo) return;
+    this.routing = !ok.every(Boolean); // 有人斷不開就先不說話
+    this.send();
   }
   // 看著大家的音量，把喇叭漏回麥克風的聲音擋下來
   guard(track) {
@@ -129,6 +156,7 @@ export class Call {
     this.mic = this.cam = false;
     this.peers = [];
     this.peer = null;
+    this.only = null;
     this.onState();
   }
 }

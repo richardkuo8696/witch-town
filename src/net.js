@@ -52,6 +52,7 @@ export class LocalSession {
   }
   act(a) { this.room.act(this.me, a); }
   emote(e) { this.room.emote(this.me, e); }
+  mic(on) { if (this.me) this.room.setMic(this.me, on); }
   profile(p) { this.room.setProfile(this.me, p); }
   close() { this.room.stopTimers(); }
 }
@@ -114,7 +115,7 @@ export class HostSession {
       if (++count > 80) return conn.close(); // 防止有人狂送訊息
       if (d.k === 'hi' && !m) {
         const token = d.token === this.me?.token ? `${d.token}-2` : d.token;
-        m = this.room.join({ token, name: d.name, folk: d.folk, peer: conn.peer, send: (x) => conn.open && conn.send(x) });
+        m = this.room.join({ token, name: d.name, folk: d.folk, mic: d.mic, peer: conn.peer, send: (x) => conn.open && conn.send(x) });
         if (!m) setTimeout(() => conn.close(), 500);
         else { m.conn?.close(); m.conn = conn; m.seen = Date.now(); }
         return;
@@ -124,6 +125,7 @@ export class HostSession {
       if (d.k === 'act') this.room.act(m, d.a);
       else if (d.k === 'me') this.room.setProfile(m, d);
       else if (d.k === 'emote') this.room.emote(m, d.e);
+      else if (d.k === 'mic') this.room.setMic(m, d.on);
       else if (d.k === 'ping') conn.send({ k: 'pong' });
       else if (d.k === 'quit') { this.room.leave(m, true); m.conn = null; }
     });
@@ -139,6 +141,7 @@ export class HostSession {
   }
   act(a) { this.room.act(this.me, a); }
   emote(e) { this.room.emote(this.me, e); }
+  mic(on) { if (this.me) this.room.setMic(this.me, on); }
   profile(p) { Object.assign(this.profileData, p); if (this.me) this.room.setProfile(this.me, p); }
   close() {
     this.closed = true;
@@ -205,6 +208,7 @@ export class GuestSession {
   send(d) { if (this.conn?.open) this.conn.send(d); }
   act(a) { this.send({ k: 'act', a }); }
   emote(e) { this.send({ k: 'emote', e }); }
+  mic(on) { this.profileData.mic = on; this.send({ k: 'mic', on }); }
   profile(p) { Object.assign(this.profileData, p); this.send({ k: 'me', ...p }); }
   stop() { this.closed = true; clearInterval(this.beat); const p = this.peer; setTimeout(() => p.destroy(), 400); }
   close() { this.send({ k: 'quit' }); this.stop(); }

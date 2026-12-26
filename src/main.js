@@ -243,7 +243,7 @@ function showLobby() {
   ui.prepend(root);
   lobbyEls = { name, roles, mid };
   if (keep) { roles.scrollLeft = keep.roles; mid.scrollTop = keep.mid; if (keep.name) name.focus(); }
-  else { const s = roles.querySelector('.sel'); if (s) roles.scrollLeft = s.offsetLeft - roles.clientWidth / 2 + 40; }
+  else { const s = roles.querySelector('.sel'); if (s) roles.scrollLeft = s.getBoundingClientRect().left - roles.getBoundingClientRect().left - roles.clientWidth / 2 + 40; }
   placeVideos();
 }
 const qrCache = {};

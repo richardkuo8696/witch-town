@@ -1,7 +1,7 @@
 // 音樂、音效與朗讀。全部即時合成，不用下載任何音檔。
 import { store } from './store.js';
 
-let ctx, master, music, room;
+let ctx, master, music, fx;
 const N = (n) => 440 * 2 ** ((n - 69) / 12);
 
 function boot() {
@@ -10,33 +10,46 @@ function boot() {
   if (!AC) return;
   ctx = new AC();
   master = ctx.createGain();
-  master.gain.value = store.sound ? 0.8 : 0;
+  master.gain.value = quiet() ? 0 : 0.8;
   const comp = ctx.createDynamicsCompressor();
   master.connect(comp).connect(ctx.destination);
+  fx = ctx.createGain();
+  fx.gain.value = fxLevel();
+  fx.connect(master);
   music = ctx.createGain();
   music.gain.value = level();
   music.connect(master);
-  // 空曠小鎮的回音
-  const len = ctx.sampleRate * 1.8;
-  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
-  room = ctx.createConvolver();
-  room.buffer = buf;
-  const wet = ctx.createGain();
-  wet.gain.value = 0.35;
-  room.connect(wet).connect(master);
 }
+
+// ── 避免回音 ──
+// 同一台電腦開兩個視窗時，只有正在用的那個出聲
+let other = false, micOn = false, telling = false, onQuiet = () => {}, gate = () => {};
+export const quiet = () => other || document.hidden;
+const tabs = window.BroadcastChannel && new BroadcastChannel('witch-town-sound');
+const claim = () => { tabs?.postMessage(1); if (other) { other = false; applySound(); onQuiet(); } };
+if (tabs) tabs.onmessage = () => { other = true; window.speechSynthesis?.cancel(); applySound(); onQuiet(); };
+addEventListener('focus', claim);
+addEventListener('pointerdown', claim, true);
+if (document.hasFocus()) claim();
+export function setupSound(o) { ({ onQuiet, gate } = o); }
+// 開著麥克風時：音樂停、旁白少講，不然朋友會從通話裡再聽到一次
+export function setMic(on) { if (micOn === on) return; micOn = on; applySound(); }
+export function setTelling(on) { telling = on; }
 export function wake() {
   boot();
   if (ctx?.state === 'suspended') ctx.resume();
   if (!timer) schedule();
 }
 export function applySound() {
-  if (music) music.gain.setTargetAtTime(level(), ctx.currentTime, 0.08);
-  if (master) master.gain.setTargetAtTime(store.sound ? 0.8 : 0, ctx.currentTime, 0.05); if (!store.voice) window.speechSynthesis?.cancel();
+  if (ctx) {
+    master.gain.setTargetAtTime(quiet() ? 0 : 0.8, ctx.currentTime, 0.05);
+    fx.gain.setTargetAtTime(fxLevel(), ctx.currentTime, 0.05);
+    music.gain.setTargetAtTime(level(), ctx.currentTime, 0.08);
+  }
+  if (!store.voice) window.speechSynthesis?.cancel();
 }
 
-function tone(f, { t = 0, d = 0.3, type = 'sine', v = 0.3, to = null, out = master, a = 0.005 } = {}) {
+function tone(f, { t = 0, d = 0.3, type = 'sine', v = 0.3, to = null, out = fx, a = 0.005 } = {}) {
   if (!ctx) return;
   const s = ctx.currentTime + t;
   const o = ctx.createOscillator();
@@ -49,7 +62,6 @@ function tone(f, { t = 0, d = 0.3, type = 'sine', v = 0.3, to = null, out = mast
   g.gain.exponentialRampToValueAtTime(0.0008, s + d);
   o.connect(g);
   g.connect(out);
-  if (out !== music) g.connect(room);
   o.start(s);
   o.stop(s + d + 0.05);
 }
@@ -69,8 +81,7 @@ function noise({ t = 0, d = 0.2, v = 0.3, f = 1200, to = null, q = 1, type = 'ba
   g.gain.setValueAtTime(v, s);
   g.gain.exponentialRampToValueAtTime(0.001, s + d);
   src.connect(fl).connect(g);
-  g.connect(master);
-  g.connect(room);
+  g.connect(fx);
   src.start(s);
 }
 const bell = (n, t = 0, v = 0.2, d = 1.1) => { tone(N(n), { t, d, v }); tone(N(n) * 2.01, { t, d: d * 0.6, v: v * 0.35 }); tone(N(n) * 3.9, { t, d: d * 0.25, v: v * 0.15 }); };
@@ -150,7 +161,7 @@ function tick(t, v, f) {
 }
 function schedule() {
   timer = setTimeout(schedule, 250);
-  if (!ctx || ctx.state !== 'running' || !store.sound || !store.music) { nextAt = 0; return; }
+  if (!ctx || ctx.state !== 'running' || quiet() || !level()) { nextAt = 0; return; }
   const now = ctx.currentTime;
   if (nextAt < now) nextAt = now + 0.08;
   while (nextAt < now + 0.7) {
@@ -159,7 +170,8 @@ function schedule() {
     nextAt += (60 / song.bpm) * song.beats;
   }
 }
-const level = () => (store.music ? SONG[mood].vol : 0);
+const fxLevel = () => (!store.sound ? 0 : micOn ? 0.4 : 1);
+const level = () => (store.music && !micOn ? SONG[mood].vol : 0);
 export function setMood(m) {
   if (m === mood) return;
   mood = m;
@@ -178,7 +190,7 @@ export function setMood(m) {
 document.addEventListener('visibilitychange', () => { if (ctx) document.hidden ? ctx.suspend() : ctx.resume(); });
 
 // ── 朗讀 ──
-let voice = null;
+let voice = null, saying = 0;
 function findVoice() {
   const vs = window.speechSynthesis?.getVoices() || [];
   const zh = vs.filter((v) => /^(zh|cmn)/i.test(v.lang));
@@ -188,7 +200,8 @@ function findVoice() {
 }
 if (window.speechSynthesis) { findVoice(); speechSynthesis.onvoiceschanged = findVoice; }
 export function say(text, { force = false } = {}) {
-  if (!window.speechSynthesis || (!store.voice && !force) || !text) return;
+  if (!window.speechSynthesis || (!store.voice && !force) || !text || quiet()) return;
+  if (micOn && telling) return;
   if (!voice) findVoice();
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -196,7 +209,12 @@ export function say(text, { force = false } = {}) {
   if (voice) u.voice = voice;
   u.rate = 0.95;
   u.pitch = 1.2;
+  const no = ++saying;
+  const done = () => { if (no !== saying) return; clearTimeout(guard); music?.gain.setTargetAtTime(level(), ctx.currentTime, 0.4); gate(false); };
+  // 有些手機不會通知唸完了，所以自己也算時間
+  const guard = setTimeout(done, 1500 + text.length * 380);
+  gate(true); // 唸的時候麥克風先不收音
   u.onstart = () => music?.gain.setTargetAtTime(level() * 0.4, ctx.currentTime, 0.1);
-  u.onend = u.onerror = () => music?.gain.setTargetAtTime(level(), ctx.currentTime, 0.4);
+  u.onend = u.onerror = () => setTimeout(done, 250);
   speechSynthesis.speak(u);
 }

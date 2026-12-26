@@ -4,7 +4,7 @@ import qrcode from 'qrcode-generator';
 import { CARDS, TRYALS, FOLK, MODES, MIN_PLAYERS, MAX_PLAYERS, folkOf } from './cards.js';
 import { h, icon, iconBtn, btn } from './dom.js';
 import { store } from './store.js';
-import { sfx, say, wake, applySound, setMood } from './audio.js';
+import { sfx, say, wake, applySound, setMood, setupSound, setMic, setTelling, quiet } from './audio.js';
 import { Stage, wait } from './scene/stage.js';
 import { band, reveal, iris } from './cine.js';
 import { LocalSession, HostSession, GuestSession, newCode, validCode, savedRoom, claimTab } from './net.js';
@@ -40,10 +40,12 @@ const call = new Call({
     else {
       if (!v) { v = h('video', { autoplay: true, playsinline: true }); v.playsInline = true; media.set(id, v); }
       v.srcObject = s;
+      muteFriends();
     }
     placeVideos();
   },
   onState() {
+    setMic(call.mic);
     const id = call.peer?.id;
     if (id) {
       if (call.cam) {
@@ -57,6 +59,10 @@ const call = new Call({
     document.querySelectorAll('[data-cam]').forEach((b) => { b.classList.toggle('on', call.cam); b.classList.toggle('off', !call.cam); });
   },
 });
+// 自己的影像永遠靜音；朋友的聲音可以關掉（在同一個房間玩時用得到）
+function muteFriends() { media.forEach((v, id) => { v.muted = id === call.peer?.id || quiet() || !store.friends; }); }
+setupSound({ onQuiet: muteFriends, gate: (on) => call.hush(on) });
+document.addEventListener('visibilitychange', () => { applySound(); muteFriends(); });
 async function toggleCall(kind) {
   try { await call.toggle(kind); } catch { toast(kind === 'mic' ? '請允許使用麥克風' : '請允許使用相機'); }
 }
@@ -86,8 +92,8 @@ const soundBtn = () => iconBtn('sound', '聲音設定', showSound, store.sound |
 const SOUNDS = [['music', '背景音樂'], ['sound', '音效'], ['voice', '朗讀']];
 // 音樂、音效、朗讀分開開關
 function showSound() {
-  const rows = SOUNDS.map(([k, name]) => {
-    const b = h('button.switch', { role: 'switch', onclick: () => { store[k] = !store[k]; paint(); applySound(); if (k === 'voice' && store.voice) say('我會唸給你聽'); } }, icon(k), h('span', name), h('u'));
+  const rows = [...SOUNDS, ...(online() ? [['friends', '朋友的聲音']] : [])].map(([k, name]) => {
+    const b = h('button.switch', { role: 'switch', onclick: () => { store[k] = !store[k]; paint(); applySound(); muteFriends(); if (k === 'voice' && store.voice) say('我會唸給你聽'); } }, icon(k), h('span', name), h('u'));
     const paint = () => { b.classList.toggle('on', store[k]); b.setAttribute('aria-checked', store[k]); document.querySelectorAll("[aria-label='聲音設定']").forEach((x) => x.classList.toggle('off', !store.sound && !store.music && !store.voice)); };
     paint();
     return b;
@@ -220,7 +226,9 @@ async function pump() {
       if (screen !== 'game') { showGame(m.view); }
       // 落後太多（例如切回畫面時）就直接跳到最新狀態
       const skip = queue.length > 3 || document.hidden;
+      setTelling(true);
       if (!skip) for (const e of m.events) { try { await animate(e, m.view); } catch (err) { console.error(err); } if (session !== mine || screen !== 'game') break; }
+      setTelling(false);
       if (session !== mine || screen !== 'game') continue;
       if (m.resync) stepShown = 0; // 重新連上或動作沒送到：把該選的視窗再打開
       view = m.view;
@@ -228,7 +236,7 @@ async function pump() {
       deadline = m.left ? performance.now() + m.left - (performance.now() - m.at) : 0;
       render();
     }
-  } finally { pumping = false; }
+  } finally { pumping = false; setTelling(false); }
 }
 
 // ───────── 大廳 ─────────

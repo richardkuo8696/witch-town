@@ -66,7 +66,17 @@ export class Call {
     p.encodings[0].maxFramerate = this.peers.length > 5 ? 10 : 15;
     s.setParameters(p).catch(() => {});
   }
+  // 朗讀的時候暫停收音，朋友才不會聽到兩次
+  hush(on) {
+    this.hushed = on;
+    this.stream?.getAudioTracks().forEach((t) => { t.enabled = !on; });
+  }
   async toggle(kind) {
+    if (this.busy) return; // 連按兩下不要開出兩支麥克風
+    this.busy = true;
+    try { await this.change(kind); } finally { this.busy = false; }
+  }
+  async change(kind) {
     const on = !this[kind];
     const type = kind === 'mic' ? 'audio' : 'video';
     if (on) {
@@ -80,6 +90,7 @@ export class Call {
       this.stream = keep.length ? new MediaStream(keep) : null;
     }
     this[kind] = on;
+    if (this.hushed) this.hush(true);
     for (const c of this.out.values()) c.close();
     this.out.clear();
     this.dial();

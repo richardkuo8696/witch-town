@@ -4,8 +4,8 @@ import { Peer } from 'peerjs';
 import { Room } from './room.js';
 
 const PREFIX = 'witchtown-v1-';
-export const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000);
-export const validCode = (c) => /^\d{6}$/.test(c);
+export const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 9000 + 1000);
+export const validCode = (c) => /^\d{4}$/.test(c);
 
 function peerOptions() {
   const q = new URLSearchParams(location.search).get('peer');

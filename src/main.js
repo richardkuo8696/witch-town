@@ -169,10 +169,10 @@ function showOnline() {
   say('要開新房間，還是輸入朋友的號碼？');
   // 不用文字輸入框：中文輸入法（注音）會把數字鍵變成注音符號，手機鍵盤也會擋住畫面
   let code = '';
-  const boxes = Array.from({ length: 6 }, () => h('b'));
+  const boxes = Array.from({ length: 4 }, () => h('b'));
   const go = btn('door', '進去', () => join(code), 'big mint', { disabled: true });
   const put = (next) => {
-    code = next.replace(/\D/g, '').slice(0, 6);
+    code = next.replace(/\D/g, '').slice(0, 4);
     boxes.forEach((el, i) => { el.textContent = code[i] || ''; el.classList.toggle('now', i === code.length); });
     go.disabled = !validCode(code);
     go.classList.toggle('pulse', validCode(code));
@@ -198,7 +198,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('paste', (e) => {
   const text = e.clipboardData?.getData('text') || '';
-  const found = /(?:#|^|\D)(\d{6})(?!\d)/.exec(text)?.[1];
+  const found = /(?:#|^|\D)(\d{4})(?!\d)/.exec(text)?.[1];
   if (modal?.keypad && found) for (const d of found) modal.keypad.type(d);
 });
 function startSession(make) {

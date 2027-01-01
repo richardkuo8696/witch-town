@@ -209,9 +209,18 @@ export class Stage {
   frameTitle() {
     const tall = this.h > this.w, flat = !tall && this.h < 520;
     this.home = tall ? { pos: V(0, 3.1, 17), at: V(0, 1.75, 0) } : flat ? { pos: V(0, 4.2, 16.5), at: V(0, 4.6, 0) } : { pos: V(0, 3.4, 17), at: V(0, 2.5, 0) };
+    if (this.hero && this.folk.length === 1) {
+      // 手機大廳：一個角色，剛好站滿畫面空出來的地方
+      const p = this.pad, W = this.w, H = this.h, room = Math.max(90, H - p.top - p.bottom), side = Math.max(120, W - p.left - p.right);
+      const tan = Math.tan(this.cam.fov * Math.PI / 360), size = this.folk[0].tall + 0.6;
+      const world = Math.max(size * H / room, size * 0.95 * H / side), d = Math.max(4, world / (2 * tan));
+      const y = size / 2 - 0.1 + ((p.top + room / 2) / H - 0.5) * world, x = (0.5 - (p.left + side / 2) / W) * world * W / H;
+      this.home = { pos: V(x, y + d * 0.2, 5.2 + d), at: V(x, y, 5.2) };
+    }
     this.look = this.home;
   }
   clear() {
+    this.hero = false;
     for (const f of this.folk) { this.scene.remove(f.root); f.dispose(); }
     this.folk = [];
     this.seats = [];
@@ -224,8 +233,9 @@ export class Stage {
     this.frameTitle();
   }
   // 首頁與大廳：讓角色在大釜前排隊亮相
-  parade(ids) {
+  parade(ids, hero = false) {
     this.key = null;
+    this.hero = hero;
     for (const f of this.folk) { this.scene.remove(f.root); f.dispose(); }
     this.folk = [];
     for (const p of this.pumps) p.visible = false;

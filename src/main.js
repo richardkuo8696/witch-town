@@ -30,6 +30,8 @@ let session = null, screen = '', lobby = null, view = null, shown = null, modal 
 let queue = [], pumping = false, sel = null, handKeys = [], labels = [], netMeta = { peers: [], off: [], mics: [] }, talk = null, dark = false;
 let hintTimer = 0, finger = null, stepShown = 0, deadline = 0, lock = null, myNet = 'open';
 
+// 手機（直拿、橫放）用比較清爽的畫面：不常用的按鈕收進選單，資訊要看再點開
+const small = matchMedia('(max-width: 699px), (max-height: 520px)');
 const online = () => session && !(session instanceof LocalSession);
 const profile = () => ({ name: store.name, folk: store.folk });
 
@@ -129,6 +131,18 @@ function showSound() {
     return b;
   });
   openModal([h('h2', '聲音'), ...rows, screen === 'game' && btn('help', '怎麼玩', () => showHelp(view.mode), 'white')]);
+  keepModal();
+}
+const menuBtn = () => iconBtn('menu', '選單', showMenu);
+function showMenu() {
+  const game = screen === 'game', go = (fn) => () => { closeModal(); fn(); };
+  const row = (ico, text, fn) => h('button.opt', { onclick: go(fn) }, icon(ico), h('span', text));
+  openModal([h('h2', '選單'), h('div.opts',
+    game && row('back', '我的身分卡', showMine),
+    online() && row('cam', call.cam ? '關掉相機' : '打開相機', () => toggleCall('cam')),
+    row('sound', '聲音設定', showSound),
+    row('help', '怎麼玩', () => showHelp(game ? view.mode : lobby.mode)),
+    game ? row('door', '離開遊戲', askLeave) : row('home', '回首頁', goHome))]);
   keepModal();
 }
 function showTitle() {
@@ -327,7 +341,9 @@ function buildLobby() {
   say(isHost ? '選一個角色，再按開始。' : '選一個角色，等房主開始。');
   if (lobby.code) history.replaceState(null, '', `${location.pathname}${location.search}#${lobby.code}`);
   const link = `${location.origin}${location.pathname}#${lobby.code}`;
+  const ph = small.matches;
   const E = (L$ = {
+    ph,
     seats: h('div.seats'), seatKey: '', size: h('span'), perk: h('div.perk'), face: h('img', { alt: '' }),
     roles: makeRoles(h('div.roles')),
     modes: h('div.modes', Object.entries(MODES).map(([k, m]) => h('button', { 'data-mode': k, disabled: !isHost, onclick: () => { session.room.setMode(k); say(k === 'kid' ? '簡單版，點一張卡片，再點一個朋友。' : '完整版，有全部的卡片和角色能力。'); } }, icon(k === 'kid' ? 'smile' : 'night'), h('span', m.name), h('small', k === 'kid' ? '小朋友也會玩' : '全部卡片和能力')))),
@@ -336,6 +352,21 @@ function buildLobby() {
   E.turns = online() && h('button.switch', { role: 'switch', disabled: !isHost, onclick: () => { session.room.setTurns(!lobby.turns); say(lobby.turns ? '狼人殺語音打開了，天亮後輪流說話，晚上安靜。' : '自由聊天，隨時都可以說話。'); } }, icon('mic'), h('span', '狼人殺語音', h('small', '天亮後輪流說話，晚上安靜')), h('u'));
   const step = (sign, label, d) => { const b = iconBtn('ok', label, () => session.room.setFill(lobby.size + d)); b.textContent = sign; return b; };
   const pick = h('button.rolebtn', { onclick: showRoles, 'aria-label': '選角色' }, h('div.pic', E.face), h('span', '選角色'));
+  if (ph) {
+    const more = () => { openModal([h('h2', '遊戲設定'), E.ults, E.turns, !isHost && h('p', '房主可以更改設定')]); keepModal(); };
+    const showQr = () => { openModal([h('h2', '邀請朋友'), qr(link), h('div.bigcode', lobby.code), h('p', '用手機相機掃一下，或輸入號碼'), btn('copy', '分享連結', () => share(link), 'mint')]); modal.classList.add('inv'); };
+    ui.append(h('div.lobby.ph',
+      h('div.bar', menuBtn(), lobby.code ? h('button.invite', { onclick: showQr, 'aria-label': '邀請朋友' }, h('span', '房號'), h('b', lobby.code), icon('copy')) : h('span'), online() ? callButtons()[0] : h('span.rnd.ghost')),
+      h('div.hero', h('button.rolebtn', { onclick: showRoles, 'aria-label': '選角色' }, E.face, h('span', '換角色'))),
+      h('div.sheet',
+        h('div.me-row', nameInput()),
+        E.seats,
+        isHost && h('div.count', step('−', '少一位', -1), E.size, step('+', '多一位', 1)),
+        h('div.set', E.modes, iconBtn('gear', '遊戲設定', more)),
+        h('div.foot', isHost ? btn('play', '開始', () => session.room.start(), 'big orange') : btn(null, '等房主開始', null, 'white', { disabled: true })))));
+    requestAnimationFrame(heroPad);
+    return;
+  }
   const invite = lobby.code && h('div.sheet.invite', qr(link), h('div', h('span', '房間號碼'), h('b', lobby.code), btn('copy', '分享連結', () => share(link), 'mint')));
   ui.append(h('div.lobby',
     h('div.bar', iconBtn('home', '回首頁', goHome), h('div.row', ...callButtons(), soundBtn(), iconBtn('help', '怎麼玩', () => showHelp(lobby.mode)))),
@@ -344,22 +375,36 @@ function buildLobby() {
       h('div.stack.b', h('div.sheet.mine', h('div.me-row', pick, nameInput()), E.roles, E.perk), h('div.sheet', E.modes, E.ults, E.turns))),
     h('div.foot', isHost ? btn('play', '開始', () => session.room.start(), 'big orange pulse') : btn(null, '等房主開始', null, 'white', { disabled: true }))));
 }
+// 手機大廳：自己的角色站在空出來的地方
+function heroPad() {
+  const el = screen === 'lobby' && ui.querySelector('.hero');
+  if (!el) return;
+  const b = el.getBoundingClientRect();
+  stage.setPad({ top: b.top, bottom: innerHeight - b.bottom + 62, left: b.left, right: innerWidth - b.right });
+}
+addEventListener('resize', () => setTimeout(() => {
+  if (screen !== 'lobby' || !L$) return;
+  if (L$.ph !== small.matches) { screen = ''; showLobby(); } else heroPad();
+}, 80));
 function showLobby() {
   if (screen !== 'lobby') buildLobby();
   const L = lobby, isHost = !!session.host;
   const key = JSON.stringify([L.size, L.you, L.members.map((m) => [m.name, m.folk, m.on])]);
   if (L$.seatKey !== key) {
     L$.seatKey = key;
-    L$.seats.replaceChildren(...Array.from({ length: Math.max(L.size, L.members.length) }, (_, i) => {
+    const bots = Math.max(0, L.size - L.members.length);
+    L$.seats.replaceChildren(...Array.from({ length: L$.ph ? L.members.length + (bots ? 1 : 0) : Math.max(L.size, L.members.length) }, (_, i) => {
       const m = L.members[i];
-      if (!m) return h('div.seat.bot', h('div.pic', icon('bot')), h('span', '電腦'));
+      if (!m) return h('div.seat.bot', h('div.pic', icon('bot')), h('span', L$.ph ? `電腦 ${bots}` : '電腦'));
       const s = h('div.seat', { 'data-seat': i }, h('div.pic', h('img', { src: face(m.folk), alt: folkOf(m.folk).name })), h('span', m.name), i === 0 && online() && Object.assign(icon('crown'), { className: 'tag' }), isHost && i > 0 && iconBtn('no', '請他離開', () => session.room.kick(i), 'out'));
       if (i === L.you) s.classList.add('me');
       if (!m.on) s.classList.add('away');
       return s;
     }));
   }
-  L$.face.src = face(L.members[L.you].folk);
+  const mine = L.members[L.you].folk;
+  if (L$.ph && L$.hero !== mine) { const first = !L$.hero; L$.hero = mine; stage.parade([mine], true); if (!first) stage.folk[0].play(`${mine}-idle`); }
+  L$.face.src = face(mine);
   L$.size.textContent = `${L.size} 人`;
   L$.perk.replaceChildren(...perkText());
   L$.ults.classList.toggle('on', L.ults);
@@ -395,7 +440,7 @@ function showGame(v) {
   stage.setPlayers(v.players.map((p) => p.folk), v.me);
   const phase = h('div.phase', h('i.i'), h('span'), h('u'));
   labels = v.players.map((p, i) => {
-    const el = h('div.lab', {}, h('div.cam.hide'), h('div.chips'), h('div.nm', h('b.no', i + 1), p.name), h('div.ids'));
+    const el = h('div.lab', {}, h('div.cam.hide'), h('div.chips'), h('div.nm', h('b.no', i + 1), h('span', p.name), h('em')), h('div.ids'));
     if (i === v.me) el.children[0].classList.add('mine-cam');
     return { el, cam: el.children[0], chips: el.children[1], nm: el.children[2], ids: el.children[3] };
   });
@@ -404,7 +449,7 @@ function showGame(v) {
     ident: h('div.ident', (() => { const b = h('button', { 'aria-label': '我的身分卡', onclick: () => showMine() }); b.append(icon('back')); return b; })()),
   };
   G.low = h(v.mode === 'kid' ? 'div.low.kid' : 'div.low', G.say, G.hand, G.ident, G.act);
-  G.top = h(online() ? 'div.top.net' : 'div.top', h('div.grp', iconBtn('door', '離開', askLeave), soundBtn(), iconBtn('help', '怎麼玩', () => showHelp(view.mode))), phase, h('div.grp', ...callButtons(), iconBtn('smile', '表情', toggleEmotes)));
+  G.top = h(online() ? 'div.top.net' : 'div.top', h('div.grp', menuBtn(), iconBtn('door', '離開', askLeave), soundBtn(), iconBtn('help', '怎麼玩', () => showHelp(view.mode))), phase, h('div.grp', ...callButtons(), iconBtn('smile', '表情', toggleEmotes)));
   G.dream = new Dream();
   ui.append(h('div.hud', G.labs, G.dream.el, G.top, G.low));
   measure();
@@ -416,11 +461,12 @@ function showGame(v) {
 let measured = 0;
 function measure() {
   if (!G) return;
+  fan();
   const low = G.low.getBoundingClientRect(), top = G.top.getBoundingClientRect();
   const flat = innerHeight <= 520 && innerWidth > innerHeight;
   
   ui.style.setProperty('--low', `${low.height}px`);
-  stage.setPad({ top: top.bottom + (flat ? 40 : 44), bottom: Math.max(90, low.height + (flat ? 30 : -14)), left: flat ? 80 : 14, right: flat ? 80 : 14 });
+  stage.setPad({ top: flat ? (labels.length > 8 ? 78 : 58) : top.bottom + 44, bottom: Math.max(90, low.height + (flat ? 4 : -14)), left: flat ? 80 : 14, right: flat ? 80 : 14 });
   measured = innerWidth * 1e4 + innerHeight;
 }
 addEventListener('resize', () => setTimeout(() => screen === 'game' && measure(), 60));
@@ -445,6 +491,8 @@ stage.canvas.addEventListener('pointerup', (e) => {
 });
 
 function renderLabels() {
+  G.labs.parentElement.classList.toggle('many', shown.players.length > 8);
+  G.labs.parentElement.classList.toggle('calls', netMeta.mics.some(Boolean)); // 有人開麥克風時才需要號碼
   shown.players.forEach((p, i) => {
     const l = labels[i];
     const cls = ['lab'];
@@ -462,6 +510,10 @@ function renderLabels() {
     for (let k = 0; k < Math.min(2, p.naps); k++) chips.push(icon('stocks'));
     if (p.alive && p.bless) chips.push(icon('shield'));
     if (p.alive && p.hide) chips.push(icon('wind'));
+    const need = p.limit - p.red, em = l.nm.lastChild;
+    em.replaceChildren(...(p.alive && p.red && i !== view.me ? [icon('accuse'), `${p.red}`] : []));
+    em.className = need <= 2 ? 'hot' : '';
+    l.ids.classList.toggle('same', !p.tryals.some((t) => t.up)); // 還沒翻過牌，手機上先不顯示
     l.chips.replaceChildren(...chips);
     l.ids.replaceChildren(...(p.alive ? p.tryals.map((t) => { const c = h('i'); if (t.up) c.className = `up ${t.type}`; return c; }) : []));
     l.w = l.h = 0;
@@ -483,7 +535,8 @@ const myTurn = () => !talk && view.step.type === 'turn' && view.step.seat === vi
 function speak(ico, text, { voice = text, hot = false } = {}) {
   if (G.line === text && G.ico === ico) return;
   G.line = text; G.ico = ico;
-  G.say.replaceChildren(ico.startsWith?.('data:') ? h('i.i', h('img', { src: ico, alt: '' })) : icon(ico), h('span', text));
+  G.say.replaceChildren(ico.startsWith?.('data:') ? h('i.i', h('img', { src: ico, alt: '' })) : icon(ico), h('span', text), h('b.sec'), h('u'));
+  tick();
   G.say.classList.remove('hot');
   if (hot) { void G.say.offsetWidth; G.say.classList.add('hot'); }
   if (voice) say(voice);
@@ -592,13 +645,23 @@ function doze() {
 }
 const alive = (self = false) => view.players.map((p, i) => (p.alive && (self || i !== view.me) ? i : -1)).filter((i) => i >= 0);
 
+// 倒數：電腦版在上面，手機版在說明泡泡裡
+function tick() {
+  const left = deadline ? Math.max(0, deadline - performance.now()) : 0;
+  const size = `scaleX(${Math.min(1, left / 40e3)})`;
+  G.phase.children[2].style.transform = size;
+  const [sec, bar] = [...G.say.children].slice(-2);
+  if (!bar) return;
+  bar.style.transform = size;
+  sec.textContent = talk && left ? Math.ceil(left / 1000) : '';
+}
 setInterval(() => {
   if (screen !== 'game' || !view || !G) return;
   // 一定要選的視窗如果被別的視窗蓋掉了，關掉以後要再出現，不然全部人都會卡住
   if (!pumping && !modal && MUST.includes(view.step.type) && isMine() && acted !== view) { stepShown = 0; render(); }
   if (!deadline) return;
+  tick();
   const left = Math.max(0, deadline - performance.now());
-  G.phase.children[2].style.transform = `scaleX(${Math.min(1, left / 40e3)})`;
   if (talk && !pumping) G.phase.children[1].textContent = `${talk.seat === view.me ? '你說話' : view.players[talk.seat].name} ${Math.ceil(left / 1000)}`; // 發言倒數
 }, 500);
 
@@ -665,7 +728,20 @@ function renderHand() {
     return el;
   }));
   handKeys = keys;
+  fan();
   G.hand.style.visibility = view.players[view.me].alive ? '' : 'hidden';
+}
+// 手機：牌放不下就像拿在手上一樣疊起來，每張都看得到、點得到
+function fan() {
+  const n = G.hand.children.length;
+  const acts = [...G.act.children].filter((e) => e.offsetWidth);
+  G.low.style.setProperty('--actw', `${acts.reduce((t, e) => t + e.offsetWidth + 10, 8)}px`); // 橫放時手牌要讓出按鈕的位置
+  const room = G.hand.clientWidth - 16;
+  const cw = Math.max(50, Math.min(74, (room + 5) / Math.max(1, n) - 5));
+  if (small.matches) G.hand.style.setProperty('--cw', `${(innerHeight <= 520 ? Math.min(60, cw) : cw).toFixed(1)}px`); else G.hand.style.removeProperty('--cw');
+  const w = G.hand.children[0]?.offsetWidth || 0;
+  const gap = small.matches && n > 1 ? Math.max(-w * 0.3, Math.min(6, (room - n * w) / (n - 1))) : null;
+  for (const c of [...G.hand.children].slice(1)) c.style.marginLeft = gap === null ? '' : `${gap.toFixed(1)}px`;
 }
 function tapCard(g) {
   const d = CARDS[g.type];
@@ -798,7 +874,7 @@ function showRecall() {
 function showPlayer(i) {
   const p = view.players[i], f = folkOf(p.folk);
   say(`${p.name}，${f.name}。`);
-  openModal([h('div.who', h('div.pic', h('img', { src: face(p.folk), alt: '' })), h('div', p.name === f.name ? p.name : `${p.name}（${f.name}）`)), view.perks && h('p', f.perk), view.ults && h('p.perk', h('b', `絕招「${f.ult.name}」`), p.ulted ? '用過了' : f.ult.tip),
+  openModal([h('div.who', h('div.pic', h('img', { src: face(p.folk), alt: '' })), h('div', p.name === f.name ? p.name : `${p.name}（${f.name}）`, p.alive && h('div.reds', icon('accuse'), `${p.red}/${p.limit}`))), view.perks && h('p', f.perk), view.ults && h('p.perk', h('b', `絕招「${f.ult.name}」`), p.ulted ? '用過了' : f.ult.tip),
     h('div.pickrow', { style: '--cw:64px' }, p.tryals.map((t) => tryalCard(t, null, i === view.me ? false : true))),
     p.blue.length > 0 && h('div.gloss', [...new Set(p.blue)].map(glossRow))]);
   modal.dataset.keep = 'info';

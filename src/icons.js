@@ -38,6 +38,8 @@ const art = {
   shield: `<path d="M32 4l24 8v18c0 16-10 25-24 30C18 55 8 46 8 30V12z" fill="#ffcb45"/><path d="M32 12l16 5v13c0 11-6 17-16 21z" fill="#ffe59a" stroke="none"/><path d="M22 31l8 8 14-15" stroke-width="6"/>`,
   back: `<path d="M34 9c5 4 8 10 4 11l6 18H20l9-24c1-3 3-4 5-5z" fill="#ffb52e"/><ellipse cx="32" cy="41" rx="23" ry="7" fill="#ffb52e"/><path d="M19 52l2 2M43 52l2 2M32 54v3" stroke="#ffb52e"/>`,
   // 介面用
+  menu: `<path d="M12 18h40M12 32h40M12 46h40" stroke-width="6"/>`,
+  gear: `<path d="M10 20h44M10 44h44" stroke-width="5"/><circle cx="40" cy="20" r="8" fill="#ffd65a"/><circle cx="24" cy="44" r="8" fill="#7fe0ab"/>`,
   home: `<path d="M8 31L32 10l24 21M15 28v26h34V28" fill="#fff"/><path d="M27 54V40h10v14" fill="#ffb52e"/>`,
   mic: `<rect x="22" y="5" width="20" height="33" rx="10" fill="#fff"/><path d="M13 29c0 24 38 24 38 0M32 47v11M22 58h20"/>`,
   cam: `<rect x="5" y="16" width="37" height="33" rx="8" fill="#fff"/><path d="M42 29l16-9v25l-16-9z" fill="#fff"/><circle cx="18" cy="28" r="4" fill="${K}"/>`,
